@@ -183,7 +183,7 @@ final class ArrClientFactory
      */
     private static function isEnabledWithoutKey(array $section): bool
     {
-        return (bool) (($section['enabled'] ?? false) && ($section['api_key'] ?? '') === '');
+        return (bool) ($section['enabled'] ?? false) && ($section['api_key'] ?? '') === '';
     }
 
     /**
@@ -208,6 +208,7 @@ final class ArrClientFactory
             return null;
         }
 
+        /** @var mixed $raw */
         $raw = $section['connect_timeout'];
         $seconds = (is_int($raw) || (is_string($raw) && ctype_digit($raw))) ? (int) $raw : 0;
 

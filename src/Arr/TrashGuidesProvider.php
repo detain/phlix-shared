@@ -485,9 +485,7 @@ class TrashGuidesProvider
      */
     private function requireEnabled(array $config): void
     {
-        $enabled = $config['enabled'] ?? true;
-
-        if (!$enabled) {
+        if (!(bool) ($config['enabled'] ?? true)) {
             throw new RuntimeException(
                 'TRaSH-Guides fetching is disabled (config "enabled" is false)'
             );
