@@ -3,15 +3,17 @@
 /**
  * Migration checksum corpus fixture — generated data, hand-edit only via re-harvest.
  *
- * Produced by /tmp/opencode/refactor-exec-1119/harvest-m31.php on 2026-11-19 for
- * v0.57 leg 0.12 (M-31) r1 cure: every consumer migration file, hashed by the
- * CONSUMER's own MigrationRunner::checksum (server via reflection on the private
+ * Produced by /tmp/opencode/refactor-exec-1119/harvest-m31.php on 2026-12-10 (L-shared-harvest-1210
+ * re-harvest of the 2026-11-19 v0.57 leg 0.12 (M-31) fixture): every consumer migration file,
+ * hashed by the CONSUMER's own MigrationRunner::checksum (server via reflection on the private
  * static; hub public) at the generation tips recorded below. consumer_checksum
- * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 174 files
- * at harvest time (gate log V057B-m31-corpus.log).
+ * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 197 files
+ * at harvest time (re-harvest gate log /tmp/opencode/phlix-ci-sweep-1210/harvest-run-84.log,
+ * corpus=197 mismatches=0; host-side tips resolved outside the php:8.4-cli
+ * container, which carries no git).
  *
- * Generation tips: phlix-server be05e7b131d4b17545e75b5d675c28d76044a96a /
- * phlix-hub e62a2d62c4e7e702caadc163be776f7fac7550c3.
+ * Generation tips: phlix-server a73881c57d5ef1a4ab52662da29be632c797d027 /
+ * phlix-hub 236d926df76172d929034fd810452cdf5185038c.
  * Rows ordered by (repo, relpath) strcmp; relpath is basename under <repo>/migrations/.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
@@ -66,13 +68,13 @@ return [
     [
         'repo' => 'phlix-hub',
         'relpath' => '008_subdomain_allocation.sql',
-        'raw_md5' => 'd5eb0e878cf94cfcfd4aac20c9b4e8fa',
+        'raw_md5' => 'ac51334b5cb2dba07657245631db74e6',
         'consumer_checksum' => '2128118edd6713baa257fbb9128cfc0f',
     ],
     [
         'repo' => 'phlix-hub',
         'relpath' => '009_library_shares.sql',
-        'raw_md5' => '6e577c410195deda8df9b26104d73b3f',
+        'raw_md5' => '2dee7a4b65eca4b53ecb55c9dc699973',
         'consumer_checksum' => '0d4953bbedf8c962b9f3a23b8182245b',
     ],
     [
@@ -286,6 +288,66 @@ return [
         'consumer_checksum' => 'b906065f7c7860d73ebc5d273a5be782',
     ],
     [
+        'repo' => 'phlix-hub',
+        'relpath' => '059_servers_subdomain_unique.sql',
+        'raw_md5' => '7a4ee9f8f348276de53102fd81542e03',
+        'consumer_checksum' => '4a7710e50fbd5c5b875eb353e7e2b13e',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '060_auth_password_resets.sql',
+        'raw_md5' => '70d1e843a92e2f1a7df835d7ddc045ec',
+        'consumer_checksum' => 'caefc4a8a560d5ec5ee0866176c17035',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '061_auth_token_sessions_retention.sql',
+        'raw_md5' => 'c34827fa68a391f811da289b77b1eb10',
+        'consumer_checksum' => 'ba0d028a53f7833c629f135b2352fc6e',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '062_oauth_tokens_client_id_index.sql',
+        'raw_md5' => '70a6ba8d1a0089261100e8c6e810c55b',
+        'consumer_checksum' => '8d676a1e66a70045b2106b9b862dbb86',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '063_relay_identity_fk.sql',
+        'raw_md5' => '074d07d33d9968eedfbc686904adaf29',
+        'consumer_checksum' => '972fd66ede96b7034f0b9110082ab6b7',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '064_library_shares_server_scoped_uk.sql',
+        'raw_md5' => '4642a00ff590aeb7b9b79ba91a7ea1db',
+        'consumer_checksum' => '6ce71646bcbe3d8a56e24c77392e91c8',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '065_library_id_char36_normalize.sql',
+        'raw_md5' => '3d22601cf16f32e6c3b8578eea8d587e',
+        'consumer_checksum' => '669ebc614e41515f2c274640e55bf40b',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '066_invite_links_revoked_at.sql',
+        'raw_md5' => 'e8f46acd0d7d688b3a295458878eadce',
+        'consumer_checksum' => 'f7fd9fa7874fc5ca60086cd5644922ad',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '067_requests_arr_dedup.sql',
+        'raw_md5' => '3b83aaccc30e782f61af6a500ea81a8d',
+        'consumer_checksum' => '52f98c12bff2d504f90f99dd2e2d5702',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '068_auth_token_sessions_cleanup.sql',
+        'raw_md5' => 'a59a4aa53c4e2cc2a40cd8534ce49573',
+        'consumer_checksum' => 'f22ade80b0e92a64c8cd29af46d9f4eb',
+    ],
+    [
         'repo' => 'phlix-server',
         'relpath' => '001_initial_schema.sql',
         'raw_md5' => '480652563a5e5b83c380af6e67144ed7',
@@ -402,7 +464,7 @@ return [
     [
         'repo' => 'phlix-server',
         'relpath' => '018_webhooks.sql',
-        'raw_md5' => '0563377a24bf49b2c3dcd15db8e32ea8',
+        'raw_md5' => 'd285b2c05164be5c0be97685715b3224',
         'consumer_checksum' => '2e35395c34ba16fa136c6d38d46fe63f',
     ],
     [
@@ -696,7 +758,7 @@ return [
     [
         'repo' => 'phlix-server',
         'relpath' => '066_webhook_events.sql',
-        'raw_md5' => '926852bb7a2d29c838c330136cf421e4',
+        'raw_md5' => '8e6d941c0634903121790ab64c785f74',
         'consumer_checksum' => 'f24d297c013e848b93365ed75a3345c9',
     ],
     [
@@ -810,7 +872,7 @@ return [
     [
         'repo' => 'phlix-server',
         'relpath' => '085_rate_limit_buckets.sql',
-        'raw_md5' => 'e1a2a25b1b564dcfab5758ec22d24e92',
+        'raw_md5' => '36c9e5c58ab92a4e873690bb786bc975',
         'consumer_checksum' => 'a041033f10c7ced3fd55a659a2d27c87',
     ],
     [
@@ -1064,5 +1126,83 @@ return [
         'relpath' => '128_auth_refresh_grants_expiry.sql',
         'raw_md5' => '85824bb009c7d34cf033cb8406ead108',
         'consumer_checksum' => 'ee2a22bba60ba1ca29d19bd87d4ae0e1',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '129_access_schedules_profile_tags_fk.sql',
+        'raw_md5' => '9ca72d1640e55082d1618952d55a6b0e',
+        'consumer_checksum' => '73fe734e61f59e41c15ba9a2c21d7e6d',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '130_syncplay_snapshots_rev.sql',
+        'raw_md5' => '94b861144e0f6c952c55b02fefe3fb44',
+        'consumer_checksum' => '8aa046fcf25c27788f5c24d0561b6124',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '131_plugin_install_jobs.sql',
+        'raw_md5' => 'c50331986a3cd0c2471939af65613693',
+        'consumer_checksum' => 'b038774ed3bd652100d5be9297ef15a8',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '132_login_rate_limit_identifier_bin.sql',
+        'raw_md5' => 'e6c93be30f529b4333e67e14293af8ad',
+        'consumer_checksum' => 'c27b864e9a9797d4edd9b8d04cb734af',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '133_webhook_next_retry_default.sql',
+        'raw_md5' => '5fe3c1df223860e155995ef4dcc1f237',
+        'consumer_checksum' => '84d63148e2f944dc1c521adec7f2d6c2',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '134_webhook_logs_fk.sql',
+        'raw_md5' => '700c0eb5cc5db528d542a789953bff5a',
+        'consumer_checksum' => 'b4f9f589cd74024fb0add39bd0c1687a',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '135_webhook_subscription_secret.sql',
+        'raw_md5' => 'c984e548219a941cd2a78f742780fcbf',
+        'consumer_checksum' => '529c200207e0a699b23c072ec4045c58',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '136_media_streams_item_index_unique.sql',
+        'raw_md5' => 'e0e3a1eacfdd1ae88ecf7e642d4cf1a1',
+        'consumer_checksum' => '0033e1c5700c1ef201869a5a328524c1',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '137_media_markers_unique.sql',
+        'raw_md5' => 'dc60f791956fbdd618c88a3365dbf85b',
+        'consumer_checksum' => 'dd0dfddb1427927dded5d8bdb8a4b540',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '138_library_scan_jobs_owner_token.sql',
+        'raw_md5' => '4699dd3096f357a242eb7591987866a0',
+        'consumer_checksum' => 'c88b33b570b64002f51d9ff24ea0a8a7',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '139_music_track_lyrics_replay_gain.sql',
+        'raw_md5' => 'e2e1fdd667c778db838f6b4a1ea10db9',
+        'consumer_checksum' => '37f00dd2f5885df22bd25bbc63a3cead',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '140_media_items_version_group.sql',
+        'raw_md5' => 'c5294f5b8221386d19e1afd6356bdbac',
+        'consumer_checksum' => '912c3ad443510c1f484b710a58681db5',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '141_media_item_people_join_table.sql',
+        'raw_md5' => '6733d9854486d72f80e69b466629168f',
+        'consumer_checksum' => '576d798f05f0a3f6136981fa4382360a',
     ],
 ];
