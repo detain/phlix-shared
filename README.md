@@ -19,7 +19,7 @@ optional `config/trash_guides.php` local read; see [`AGENTS.md`](AGENTS.md) (in 
 
 ## Status
 
-**v0.59.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, this paragraph, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in the next release. Cumulative surface:
+**v0.60.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, this paragraph, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in v0.60.0. Cumulative surface:
 
 - `Phlix\Shared\Plugin\{LifecycleInterface, ConfigurableInterface, Manifest, ManifestType, ManifestValidationError, EventNameMap}`
 - `Phlix\Shared\Events\{AbstractEvent, Playback\*, Library\*, Auth\*}` — 12 event DTOs.
@@ -76,6 +76,18 @@ optional `config/trash_guides.php` local read; see [`AGENTS.md`](AGENTS.md) (in 
   the caller does not hold the value; every arm also layers the exact-value kernel
   over a variadic `...$secrets`. The old `Arr\SecretRedactor` name is a `class_alias`
   to this class and remains importable.
+- `Phlix\Shared\Security\{TokenCipherInterface, SodiumTokenCipher}` — the authenticated
+  token-envelope cipher promoted from the server's `Server\Integrations\Trakt` as the estate
+  SSOT (S-lastfm-18b disposition (i); 0.60.0+). The interface carries the round-trip law, the
+  unrecognized-ciphertext pass-through, and the failed-auth secrecy rule (`decrypt()` of a
+  recognized-but-tampered envelope returns `null`, NEVER the envelope); `SodiumTokenCipher`
+  is the `v1:`-prefixed `base64(nonce || secretbox)` implementation, wire-compatible with the
+  server original so ciphertexts interoperate across the promotion boundary. `fromConfig()`
+  runs the raw/64-hex/base64 key ladder with the exclusive-create (`link()`) key-file
+  derivation; a sodium-less build hits the house guard — named `RuntimeException` at
+  construction, honest `null` from `fromConfig()` with a once-per-worker PLAINTEXT-degrade
+  warning. PSR-3 logger seam (silent when none injected). Consumer rewiring onto these
+  classes runs in successor lanes; the server copies stay in place until they land.
 - `Phlix\Shared\Support\PayloadAssert` — the presence/type assertion trait used by the wire DTOs
   that parse payloads through it: `ClaimRequest`, `ClaimResponse`, `ServerInfoDto`,
   `HeartbeatDto` and `JwtClaims`. `Hub\LibraryRef` is the deliberate manual-validation exception
@@ -317,10 +329,12 @@ this runbook is those steps written down before you hit them:
 - `psr/container ^2.0`
 - `psr/event-dispatcher ^1.0`
 - `psr/log ^3.0`
-- Optional (`suggest`): `ext-sodium` — needed only to load standard RFC 8410
+- Optional (`suggest`): `ext-sodium` — needed to load standard RFC 8410
   PKCS#8 Ed25519 private keys through `Security\Ed25519Pem` (the native
-  `ED25519 PRIVATE KEY` dialect and seed-only extraction parse without it;
-  an extension-less build gets a named `RuntimeException`, never an
+  `ED25519 PRIVATE KEY` dialect and seed-only extraction parse without it)
+  and to use `Security\SodiumTokenCipher` at all (an extension-less build
+  gets a named `RuntimeException` at construction and an honest `null` from
+  `fromConfig()` with a once-per-worker PLAINTEXT-degrade warning — never an
   undefined-function fatal).
 - Contributors only (`require-dev`): `ext-curl` — the test suite exercises `CurlArrTransport`.
 
@@ -343,7 +357,7 @@ see [`AGENTS.md`](AGENTS.md) in the git checkout).
 `detain/phlix-shared` is published on Packagist:
 
 ```bash
-composer require detain/phlix-shared:^0.59
+composer require detain/phlix-shared:^0.60
 ```
 
 ## Package layout

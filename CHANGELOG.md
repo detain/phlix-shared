@@ -4,7 +4,48 @@ All notable changes to `detain/phlix-shared` are documented here.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.60.0] - 2026-12-11
+
+Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,
+owner-authorized plate wave — owner order 2026-12-11
+"g o ahead do all the owne plate items"). The headline landing is the
+S-lastfm-18b disposition (i) promotion: the authenticated token-envelope
+cipher promoted from `phlix-server`'s `Server\Integrations\Trakt` into
+`Phlix\Shared\Security` as the estate SSOT, wire-compatible with the server
+original so ciphertexts interoperate across the promotion boundary. Consumer
+rewiring — the server re-pointing and the lastfm/plugin legs — runs in
+successor lanes; until they land the server classes stay exactly where they
+are and this cut is purely additive for every existing consumer. The rest of
+the section is the work that accumulated under [Unreleased] since v0.59.0:
+the webhook-events 10-type widening, the `auth.cookie.*` hub-schema pair, the
+`ext-sodium` suggest declaration, and the Ed25519Pem guarded-expansion fix.
+
+Added: `Security\{TokenCipherInterface, SodiumTokenCipher}` — the Trakt/lastfm
+token-cipher contract promoted from `phlix-server` `Server\Integrations\Trakt`
+(S-lastfm-18b disposition (i), promote-to-shared design).
+`TokenCipherInterface` is the two-method seam with the round-trip law, the
+unrecognized-ciphertext pass-through, and the failed-auth secrecy rule —
+`decrypt()` of a recognized-but-tampered envelope returns `null` and NEVER the
+envelope. `SodiumTokenCipher` is the `v1:`-prefixed
+`base64(nonce || secretbox)` implementation, byte-compatible with the server
+original's wire format; `fromConfig()` keeps the raw/64-hex/base64 key ladder
+and the exclusive-`link()` key-file derivation (`0600`-from-birth tempnam,
+never a rename-clobber, racers converge). Host-neutralized deltas are
+documentation and wording only, never crypto: the logger seam is PSR-3
+(`?LoggerInterface`, silent when none injected) instead of the server's
+`LoggerFactory`, warn texts carry a `token-cipher:` prefix and name the
+shared `token_encryption_key` remedy vocabulary instead of the
+`TRAKT_TOKEN_ENCRYPTION_KEY` env var, and a sodium-less build hits the house
+guard — a named `RuntimeException` at construction from the
+`hasSodiumSupport()`/`assertSodiumSupport()` seam, and an honest `null` from
+`fromConfig()` with a once-per-worker PLAINTEXT-degrade warning, mirroring the
+`Ed25519Pem` expansion-seam pattern. Tests:
+`tests/Security/SodiumTokenCipherTest.php` — the fifteen server-era cases
+ported, plus two frozen-wire cross-compatibility pins (a host-shaped envelope
+built with raw sodium primitives decrypts; encrypt output opens under raw
+`sodium_crypto_secretbox_open`), the loose-`0644` warn-still-usable arm, and
+the sodium seam wiring census confining the sodium tokens to their guarded
+call sites.
 
 ### Added
 

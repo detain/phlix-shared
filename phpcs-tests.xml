@@ -25,22 +25,30 @@
         for ALL 360 errors. There is no baseline and no ignore list beyond
         these two lines.
 
-        THE CURRENT SELF-PIN, re-derived 2026-11-27 at master @ 184b775 on
-        the pinned phpcs 4.0.4 (first measured at the 2d5b4e2 base, then
+        THE CURRENT SELF-PIN, re-derived 2026-12-11 at the v0.60.0 cut
+        (program phlix-plate-1211 lane P12a, base dcedee4f0, phpcs 4.0.4).
+        The previous pin, re-derived 2026-11-27 at master @ 184b775 on the
+        pinned phpcs 4.0.4 (first measured at the 2d5b4e2 base, then
         re-measured at each landing tip as the S-shared-18, S-shared-39 and
-        S-shared-12 commits landed — figures identical at all). (Finding phlix-shared-018: the corpus figure
+        S-shared-12 commits landed — figures identical at all), claimed "0
+        errors and 237 warnings in 16 files"; the v0.59-era test waves then
+        grew that corpus to 260 warnings in 18 files at the dcedee4f0 base
+        without a rotation — the same silent drift phlix-shared-018 found
+        once before, caught here because this cut adds test lines and the
+        ritual below forced a re-measure. (Finding phlix-shared-018: the corpus figure
         drifted silently after the 1880888-era measurement above — later
         test waves added long data-pin lines while this prose still claimed
         "0 errors and 28 warnings", so the tripwire measured nothing.) The
         gate now reports:
 
-            A TOTAL OF 0 ERRORS AND 237 WARNINGS WERE FOUND IN 16 FILES
+            A TOTAL OF 0 ERRORS AND 264 WARNINGS WERE FOUND IN 19 FILES
 
-        with `--report=source` attributing all 237 to a single sniff,
+        with `--report=source` attributing all 264 to a single sniff,
         Generic.Files.LineLength, and zero fixable markers in the full
         report — long lines in generated-pin fixtures dominate (104
         ServerSettingsSchemaTest, 41 OriginPolicyTest, 35 HubSettingsSchemaTest,
-        21 SettingsSchemaAssertions, 36 spread over the remaining 12 files).
+        21 SettingsSchemaAssertions, 4 SodiumTokenCipherTest, 59 spread over
+        the remaining 14 files).
         DRIFT RITUAL: every step that adds test lines rotates the figure
         above. Re-measure with `phpcs --standard=phpcs-tests.xml
         --report=summary` from the repo root and correct this prose in the
@@ -85,7 +93,7 @@
         and `-n` still exits 0 while deleting warnings from the report. Run
         this ruleset's own corpus without the config line below, phpcs
         4.0.4 exits 2. A gate that trusts its exit code would therefore be
-        permanently red here over the 237 pre-existing LineLength warnings
+        permanently red here over the 264 pre-existing LineLength warnings
         (long lines in generated-pin fixtures, none of them fixable), and
         the next person would silence it with `-n`. Re-measure this sentence
         on any phpcs major bump (the 3.13.6-to-4.0.4 bump above is that
