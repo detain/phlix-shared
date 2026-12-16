@@ -105,6 +105,7 @@ use RuntimeException;
  *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
+ * @api
  */
 class TrashGuidesProvider
 {
@@ -201,7 +202,7 @@ class TrashGuidesProvider
         if ($fetchDeadlineSeconds !== null && $fetchDeadlineSeconds <= 0.0) {
             throw new InvalidArgumentException(
                 'TRaSH-Guides fetch deadline must be a positive number of seconds, got '
-                . $fetchDeadlineSeconds . '.'
+                . (string) $fetchDeadlineSeconds . '.'
             );
         }
 
@@ -527,14 +528,14 @@ class TrashGuidesProvider
     private function fetchUrl(string $url, int $maxBytes = self::MAX_RESPONSE_BYTES): string
     {
         $current = $this->requireHttpsUrl($url);
-        $deadlineAtNs = (int) hrtime(true) + (int) ($this->fetchDeadlineSeconds * 1_000_000_000);
+        $deadlineAtNs = (int) hrtime(true) + (int) ($this->fetchDeadlineSeconds * 1_000_000_000.0);
 
         for ($hop = 0;; $hop++) {
             $remainingSeconds = ($deadlineAtNs - (int) hrtime(true)) / 1_000_000_000;
             if ($remainingSeconds <= 0.0) {
                 throw new RuntimeException(
                     'Failed to fetch TRaSH-Guides data from: ' . $url
-                    . ' (overall ' . $this->fetchDeadlineSeconds
+                    . ' (overall ' . (string) $this->fetchDeadlineSeconds
                     . '-second fetch deadline elapsed before hop ' . ($hop + 1) . ')'
                 );
             }

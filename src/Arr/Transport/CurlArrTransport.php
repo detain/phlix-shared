@@ -121,6 +121,7 @@ final class CurlArrTransport implements ArrTransportInterface
      *     response exceeds the configured byte cap, or when another transfer
      *     is already in flight on the shared handle.
      */
+    #[\Override]
     public function request(string $method, string $url, array $headers, ?string $body): array
     {
         if ($url === '') {

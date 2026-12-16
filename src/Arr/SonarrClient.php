@@ -28,12 +28,14 @@ use RuntimeException;
  *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
+ * @api
  */
 class SonarrClient extends AbstractArrClient implements ArrClientInterface
 {
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     protected function vendorName(): string
     {
         return 'Sonarr';
@@ -42,6 +44,7 @@ class SonarrClient extends AbstractArrClient implements ArrClientInterface
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     public function getQueue(): array
     {
         /** @var array<string, mixed> $response Paginated response with keys: records, page, pageSize, totalRecords */
@@ -104,6 +107,7 @@ class SonarrClient extends AbstractArrClient implements ArrClientInterface
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     public function getQualityProfiles(): array
     {
         /** @var array<int, array<string, mixed>> */
@@ -113,6 +117,7 @@ class SonarrClient extends AbstractArrClient implements ArrClientInterface
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     public function getTagList(): array
     {
         /** @var array<int, array<string, mixed>> */
@@ -188,6 +193,7 @@ class SonarrClient extends AbstractArrClient implements ArrClientInterface
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     public function testConnection(): bool
     {
         try {

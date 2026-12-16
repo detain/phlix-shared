@@ -61,7 +61,7 @@ final class Clock
      */
     public static function msFromUnixSeconds(float $unixSeconds): int
     {
-        return (int) round($unixSeconds * 1000);
+        return (int) round($unixSeconds * 1000.0);
     }
 
     private function __construct()

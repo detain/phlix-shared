@@ -66,6 +66,7 @@ final class FrameCodecWireAdapter implements RelayWireCodecInterface
      * @throws \InvalidArgumentException If $seq is outside 0..0xFFFFFFFF, or
      *                                   if the payload exceeds 65535 bytes.
      */
+    #[\Override]
     public function encode(RelayFrameType $type, int $seq, string $payload): string
     {
         return FrameCodec::encode($type, $seq, $payload);
@@ -82,6 +83,7 @@ final class FrameCodecWireAdapter implements RelayWireCodecInterface
      *
      * @return string JSON text frame (not binary-encoded).
      */
+    #[\Override]
     public function encodeHello(string $enrollmentJwt, string $serverId): string
     {
         return FrameCodec::encodeHello($enrollmentJwt, $serverId);
@@ -99,6 +101,7 @@ final class FrameCodecWireAdapter implements RelayWireCodecInterface
      *
      * @return string JSON text frame (not binary-encoded).
      */
+    #[\Override]
     public function encodeHelloAck(string $relaySessionId, string $tunnelId): string
     {
         return FrameCodec::encodeHelloAck($relaySessionId, $tunnelId);
@@ -119,6 +122,7 @@ final class FrameCodecWireAdapter implements RelayWireCodecInterface
      *
      * @throws BadMethodCallException Always, naming the per-repo decoder law.
      */
+    #[\Override]
     public function decode(string $bytes): ?RelayFrame
     {
         throw new BadMethodCallException(

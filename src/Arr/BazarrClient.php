@@ -28,12 +28,14 @@ use RuntimeException;
  *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
+ * @api
  */
 class BazarrClient extends AbstractArrClient
 {
     /**
      * {@inheritdoc}
      */
+    #[\Override]
     protected function vendorName(): string
     {
         return 'Bazarr';

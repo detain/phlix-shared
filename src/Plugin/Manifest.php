@@ -55,6 +55,7 @@ use RuntimeException;
  *
  * @package Phlix\Shared\Plugin
  * @since 0.2.0
+ * @api
  */
 class Manifest
 {

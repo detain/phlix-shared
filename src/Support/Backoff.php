@@ -44,9 +44,20 @@ final class Backoff
             $attempt = 0;
         }
 
-        $growth = $attempt > 62 ? $cap : $base * ($factor ** $attempt);
+        if ($attempt > 62) {
+            return $cap;
+        }
 
-        return (int) min($growth, $cap);
+        $power = $factor ** $attempt;
+
+        // A float power means the doubling passed the integer range; such
+        // growth dwarfs any legal cap, so clamp straight to the cap and keep
+        // the multiply below provably int (psalm strict binary operands).
+        if (!is_int($power)) {
+            return $cap;
+        }
+
+        return min($base * $power, $cap);
     }
 
     /**
@@ -69,11 +80,14 @@ final class Backoff
         float $jitterRatio = 0.3,
         ?callable $rng = null,
     ): int {
-        $unit = $rng === null ? mt_rand() / mt_getrandmax() : $rng();
+        // The rng seam can land on exact int (PHP's `/` yields int when
+        // int/int divides evenly), so read it explicitly as the float the
+        // jitter math below always meant.
+        $unit = (float) ($rng === null ? mt_rand() / mt_getrandmax() : $rng());
         $exponential = self::stepped($attempt, $base, $cap);
-        $multiplier = 1 + $jitterRatio * ((2 * $unit) - 1);
+        $multiplier = 1.0 + $jitterRatio * ((2.0 * $unit) - 1.0);
 
-        return (int) round($exponential * $multiplier);
+        return (int) round((float) $exponential * $multiplier);
     }
 
     /**

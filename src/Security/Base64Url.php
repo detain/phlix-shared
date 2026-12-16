@@ -171,7 +171,11 @@ final class Base64Url
     public static function decodePadded(string $encoded): string
     {
         $normalized = strtr($encoded, '-_', '+/');
-        $padded = str_pad($normalized, (int) (ceil(strlen($normalized) / 4) * 4), '=');
+        $length = strlen($normalized);
+        // Round the length up to the next multiple of 4 with pure int math
+        // (the ceil(/4)*4 spelling drifted through float and tripped psalm's
+        // strict binary operands; the modulo form is exact and identical).
+        $padded = str_pad($normalized, $length + (4 - $length % 4) % 4, '=');
         $decoded = base64_decode($padded, true);
 
         return $decoded === false ? '' : $decoded;

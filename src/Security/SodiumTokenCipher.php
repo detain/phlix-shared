@@ -373,6 +373,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
     /**
      * @inheritDoc
      */
+    #[\Override]
     public function encrypt(string $plain): string
     {
         $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
@@ -384,6 +385,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
     /**
      * @inheritDoc
      */
+    #[\Override]
     public function decrypt(string $cipher): ?string
     {
         // Legacy plaintext (or anything not produced by this cipher): pass

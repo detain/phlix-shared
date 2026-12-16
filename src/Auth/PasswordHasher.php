@@ -140,7 +140,12 @@ final class PasswordHasher
     public static function verify(string $password, ?string $hash): bool
     {
         if ($hash === null || $hash === '') {
-            password_verify($password, self::TIMING_BURN_DUMMY_HASH);
+            // The dummy can never match; the call runs only to burn a full
+            // verify's worth of time (B-06 placement law). PHPStan 2.4's
+            // resultUnused rule asks that the intentional discard be named,
+            // so the sink is explicit instead of a bare statement.
+            $burned = password_verify($password, self::TIMING_BURN_DUMMY_HASH);
+            unset($burned);
 
             return false;
         }
