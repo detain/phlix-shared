@@ -3,17 +3,17 @@
 /**
  * Migration checksum corpus fixture — generated data, hand-edit only via re-harvest.
  *
- * Produced by /tmp/opencode/refactor-exec-1119/harvest-m31.php on 2026-12-10 (L-shared-harvest-1210
- * re-harvest of the 2026-11-19 v0.57 leg 0.12 (M-31) fixture): every consumer migration file,
- * hashed by the CONSUMER's own MigrationRunner::checksum (server via reflection on the private
- * static; hub public) at the generation tips recorded below. consumer_checksum
- * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 197 files
- * at harvest time (re-harvest gate log /tmp/opencode/phlix-ci-sweep-1210/harvest-run-84.log,
- * corpus=197 mismatches=0; host-side tips resolved outside the php:8.4-cli
- * container, which carries no git).
+ * Produced by /tmp/opencode/shrecap-1216/harvest-m31.php on 2026-12-16 (lane shrecap
+ * re-harvest of the 2026-12-10 L-shared-harvest-1210 refresh of the 2026-11-19 v0.57 leg
+ * 0.12 (M-31) fixture): every consumer migration file, hashed by the CONSUMER's own
+ * MigrationRunner::checksum (server via reflection on the private static; hub public) at
+ * the generation tips recorded below. consumer_checksum
+ * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 199 files
+ * at harvest time (re-harvest gate log /tmp/opencode/shrecap-1216/harvest-run.log,
+ * corpus=199 mismatches=0).
  *
- * Generation tips: phlix-server a73881c57d5ef1a4ab52662da29be632c797d027 /
- * phlix-hub 236d926df76172d929034fd810452cdf5185038c.
+ * Generation tips: phlix-server b99a4139baa87d1fc2330b079241c4aa34ee540a /
+ * phlix-hub 79a40669365f821f102fac499c14ea77a0c634dd.
  * Rows ordered by (repo, relpath) strcmp; relpath is basename under <repo>/migrations/.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
@@ -1204,5 +1204,17 @@ return [
         'relpath' => '141_media_item_people_join_table.sql',
         'raw_md5' => '6733d9854486d72f80e69b466629168f',
         'consumer_checksum' => '576d798f05f0a3f6136981fa4382360a',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '144_auth_token_sessions_sort_index.sql',
+        'raw_md5' => 'fa2a07b1c025abecb7da358c77d375aa',
+        'consumer_checksum' => 'f78bc0c90a9c8a2a042d19077e6cc1a3',
+    ],
+    [
+        'repo' => 'phlix-server',
+        'relpath' => '145_lastfm_sessions_session_key_width.sql',
+        'raw_md5' => 'ede5d509f286b5183854d19739f41c04',
+        'consumer_checksum' => '26c88140b64871cb6690b55a81187cdd',
     ],
 ];
