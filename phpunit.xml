@@ -28,11 +28,12 @@
       <directory suffix=".php">src</directory>
     </include>
   </source>
-  <coverage>
-    <report>
-      <html outputDirectory="coverage-report"/>
-      <clover outputFile="coverage.xml"/>
-      <text outputFile="php://stdout" showUncoveredFiles="true" showOnlySummary="true"/>
-    </report>
-  </coverage>
+  <!--
+    No <coverage><report> node here, on purpose (S-shared-002): PHPUnit 12
+    treats a configured coverage report as a requirement, so on a host
+    without xdebug/pcov the suite printed "No tests executed!" and exited 1
+    without running anything. Coverage is opt-in: CI passes the
+    coverage-clover flag explicitly (see .github/workflows/ci.yml), and a
+    local run adds it the same way when a driver is present.
+  -->
 </phpunit>

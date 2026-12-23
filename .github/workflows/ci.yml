@@ -149,8 +149,12 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
+      # phpunit.xml deliberately carries no coverage report (S-shared-002:
+      # an unconditional <report> made driver-less local runs exit 1 having
+      # executed nothing), so this leg asks for clover explicitly; the
+      # Codecov/Codacy uploads below read ./coverage.xml.
       - name: Run PHPUnit
-        run: ./vendor/bin/phpunit --colors=always
+        run: ./vendor/bin/phpunit --colors=always --coverage-clover ./coverage.xml
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
