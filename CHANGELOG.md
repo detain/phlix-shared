@@ -4,6 +4,35 @@ All notable changes to `detain/phlix-shared` are documented here.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Docs: forward erratum (2026-12-23) for the `[0.60.0]` section — shared-044.
+Two defects in that cut are recorded here, not repaired in place: the
+verbatim-history law keeps released sections exactly as shipped, and this
+dated entry is the forward record. (1) Shape violation: the section mixes
+the settled house form (flat `Added:`/`Changed:`/`Fixed:`/`Tests:`/`Docs:`
+paragraphs, one per change) with one legacy block — the `### Added`
+sub-heading carrying the hyphen-bulleted `schemas/webhook-events.json`
+entry — the exact shape the AGENTS.md forward-only rule rejects going
+forward. The bullet's content stands as written; only its shape is
+convicted. (2) Garbled owner quote: the section lead-in embeds the
+plate-wave authorization as "g o ahead do all the owne plate items",
+spacing damage in the archived order text that made it unreadable as a
+quote. Restamped, the owner order of 2026-12-11 reads "go ahead do all the
+owner plate items"; the released line stays verbatim and this dated
+restamp is the authoritative reading of it.
+
+Docs: the `[Unreleased]` bucket is restored above `[0.60.0]` — shared-096.
+Since the v0.60.0 cut (2026-12-11) master has carried post-tag src/ commits
+(the 2026-12-16 analyzer cures, the S-shared-007 micro-hardening batch, the
+docblock and README lanes) with no section to accumulate under, so the
+forward-only log law gave the next release fold nothing to hang off. This
+heading is that bucket: forward-fix entries land here in the house form and
+the cut ritual folds them verbatim into the next `## [x.y.z]` section.
+`tests/Docs/ChangelogShapeTest.php` now pins both laws — the bucket's
+presence behind post-tag src/ work and the one-form shape of every entry
+under it.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,
