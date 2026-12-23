@@ -23,17 +23,22 @@ use Psr\Log\LoggerInterface;
  * async, non-blocking transport once. When omitted, clients fall back to the
  * bundled blocking {@see \Phlix\Shared\Arr\Transport\CurlArrTransport}.
  *
- * POSTURE TRUTH (phlix-shared-021): an earlier revision of this note filed the
- * default transport as a CLI-only / test-rig-only vehicle, a label the boot
- * reality never matched — phlix-hub's DI builds this factory with no transport, so
- * hub workers run precisely that blocking default today. It IS the right shape
- * for CLI scripts and tests, and elsewhere it is a tolerated worker STALL
- * rather than a prohibited construction: see the RUNTIME TRUTH note on
- * {@see AbstractArrClient} for why the hazard is a stall (up to the request
- * timeout, per call) and not a coroutine property, and why cooperative
- * event-loop consumers — Workerman/Webman hosts and the hub alike — should
- * inject an async, non-blocking transport here instead, which this factory
- * then propagates to every client it builds.
+ * POSTURE TRUTH (phlix-shared-021; restated per phlix-shared-003): an earlier
+ * revision of this note filed the default transport as a CLI-only /
+ * test-rig-only vehicle, and the 021 correction then itself went stale — it
+ * claimed phlix-hub's DI builds this factory with no transport, so hub
+ * workers run precisely that blocking default. That is no longer the boot
+ * reality: phlix-hub's DI builds its own coroutine-native
+ * CoroutineArrTransport (the hub's S-hub-edge-02 step, superseding the S425
+ * deferral that had leaned on curl hooks) and injects it here, so hub
+ * workers run that async transport, not this default. The default IS the
+ * right shape for CLI scripts and tests, and elsewhere it remains a
+ * tolerated worker STALL rather than a prohibited construction: see the
+ * RUNTIME TRUTH note on {@see AbstractArrClient} for why the hazard is a
+ * stall (up to the request timeout, per call) and not a coroutine property,
+ * and why cooperative event-loop consumers — Workerman/Webman hosts and the
+ * hub alike — should inject an async, non-blocking transport here instead,
+ * which this factory then propagates to every client it builds.
  *
  * Each config section may additionally carry a positive-integer
  * `connect_timeout` (seconds, the digit-string form env readers produce, or

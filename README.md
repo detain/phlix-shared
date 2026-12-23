@@ -553,11 +553,12 @@ $profiles = $radarr?->getQualityProfiles();      // this is the first line that 
 Without a second constructor argument the factory hands clients the bundled
 blocking `CurlArrTransport` — strictly the right shape for CLI scripts and test
 rigs, and elsewhere a tolerated worker STALL (up to the request timeout, per
-call) rather than a prohibited construction: phlix-hub's DI builds the factory
-transport-less today, so hub workers run exactly that default. Cooperative
-event-loop consumers (Workerman/Webman hosts and the hub alike) should inject
-one `ArrTransportInterface` into the factory and every client it builds
-shares it; the factory's class docblock carries the full posture truth.
+call) rather than a prohibited construction. Cooperative event-loop consumers
+inject one `ArrTransportInterface` into the factory and every client it builds
+shares it: phlix-hub's DI builds its own coroutine-native
+`CoroutineArrTransport` (the hub's S-hub-edge-02 step, superseding the S425
+deferral) and injects it, so hub workers run that async transport rather than
+the default; the factory's class docblock carries the full posture truth.
 
 ### *arr clients: the transport seam
 

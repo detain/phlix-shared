@@ -30,20 +30,25 @@ use RuntimeException;
  * is supplied the class falls back to the bundled, **blocking** {@see CurlArrTransport}
  * so direct instantiation in CLI scripts/tests keeps working unchanged.
  *
- * RUNTIME TRUTH (phlix-shared-001): an earlier revision of this note claimed
- * phlix-hub keeps this default transport because its resident workers enable
- * `SWOOLE_HOOK_ALL` (curl hooked, so the blocking call yields). That was false
- * at the shipped config: hub's start.php re-applies the curated
- * `SwooleRuntime` hook mask on every worker start, and that mask DROPS the
- * curl hooks — `curl_exec` on hub workers is an ordinary blocking syscall.
- * The hazard of the default transport there is a WORKER STALL of up to the
- * request timeout, per *arr call, several calls deep on the admin approve
- * chain — a tolerated stall, not a coroutine property. Cooperative
- * event-loop consumers (Workerman/Webman) should therefore inject an async,
- * non-blocking transport regardless of platform, which is exactly what
- * phlix-server does. The bundled default additionally serializes on one
- * process-wide handle behind a fail-loud in-flight guard (see
- * {@see CurlArrTransport}). See {@see ArrTransportInterface}.
+ * RUNTIME TRUTH (phlix-shared-001; restated per phlix-shared-003): an earlier
+ * revision of this note claimed phlix-hub keeps this default transport
+ * because its resident workers enable `SWOOLE_HOOK_ALL` (curl hooked, so the
+ * blocking call yields). The hook premise was false at the shipped config:
+ * hub's start.php re-applies the curated `SwooleRuntime` hook mask on every
+ * worker start, and that mask DROPS the curl hooks — `curl_exec` on hub
+ * workers is an ordinary blocking syscall, so the default transport there
+ * would be a WORKER STALL of up to the request timeout, per *arr call,
+ * several calls deep on the admin approve chain — a tolerated stall, not a
+ * coroutine property. The keeping went false too: phlix-hub's DI now builds
+ * a coroutine-native CoroutineArrTransport (the hub's S-hub-edge-02 step
+ * that superseded the S425 deferral) and injects it into
+ * {@see ArrClientFactory}, so hub workers run that async transport, not
+ * this default. Cooperative event-loop consumers (Workerman/Webman) should
+ * therefore inject an async, non-blocking transport regardless of platform,
+ * which is exactly what phlix-server and the hub do. The bundled default
+ * additionally serializes on one process-wide handle behind a fail-loud
+ * in-flight guard (see {@see CurlArrTransport}). See
+ * {@see ArrTransportInterface}.
  *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
