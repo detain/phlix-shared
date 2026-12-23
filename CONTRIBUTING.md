@@ -28,6 +28,31 @@ the charter below, "Verify before committing" → the eight commands,
 - PHPDoc on every public class and method — the static analysers depend
   on it.
 
+## Naming and typing laws
+
+shared-091 measured per-kit drift in two style surfaces, and the twins law
+(shared-023) makes drift here a functional risk, not a preference fight.
+This section settles both; [`tests/Docs/ConstTypingCensusTest.php`](tests/Docs/ConstTypingCensusTest.php)
+enforces the typing half.
+
+**Accessor idiom.** The package's own surface — DTOs, value objects and the
+shared kernels — takes the **bare-noun** read accessor: `$dto->holder()`,
+`$policy->retryAfter()`, not `getHolder()`/`getRetryAfter()`. Predicates
+keep `is`/`has` and mutators keep the imperative verb (`markOpen()`,
+`reset()`); those halves were never in dispute. The **one reserved
+exception** is the `src/Arr/` tree: its `get*`/`set*` methods mirror the
+*arr wire APIs they wrap, and renaming them would break the mirror this
+kit exists to hold. New code follows the idiom of the surface it extends —
+bare noun everywhere the Arr exception does not apply.
+
+**Class-const typing.** Every class constant declared in `src/` carries a
+PHP 8.3 type: `public const string KIND = 'head';`, never
+`public const KIND = 'head';`. The pre-law inventory (28 files, 103
+untyped declarations as measured at this landing) is grandfathered by an
+absolute ceiling pinned in the census test. The ratchet only tightens:
+a new untyped const reddens the suite, and typing a grandfathered const
+lowers the pin in the same change.
+
 ## Verify before committing
 
 Contributors need `ext-curl` (a `require-dev` entry — the suite exercises
