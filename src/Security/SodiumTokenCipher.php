@@ -26,7 +26,7 @@ use RuntimeException;
  * two deliberate divergences are host-neutrality ones, never crypto ones:
  *  - logging goes through an injected PSR-3 {@see LoggerInterface} instead
  *    of the server-internal LoggerFactory/AUTH channel (shared carries no
- *    log framework; a null logger keeps the one-shot latches but drops the
+ *    log framework; a null logger keeps the throttle counters but drops the
  *    lines — hosts SHOULD pass a logger so the degrade posture below is
  *    observable, which is the point of the posture); and
  *  - libsodium is optional at load time and mandatory at use time, the
@@ -50,14 +50,15 @@ use RuntimeException;
  * {@see self::fromConfig()} in production code; the constructor is the
  * deterministic test/build seam.
  *
- * Failure posture (phlix-server findings -013/-043):
+ * Failure posture (phlix-server findings -013/-043, throttle law shared-058):
  *  - decrypt() returns NULL (never the stored envelope) when a `v1:`-tagged
  *    value fails authentication, so a corrupt or key-rotated row can never
  *    be forwarded upstream as a bearer token;
  *  - untagged values still pass through byte-identical (legacy plaintext),
- *    with a one-shot notice per worker process so the migration path is
- *    visible;
- *  - fromConfig() degrading to "no cipher" warns ONE-TIME per worker instead
+ *    with a throttled notice per worker process (first occurrence, then every
+ *    Nth occurrence or once the re-fire interval elapses) so the migration
+ *    path stays visible in long-lived workers without flooding the log;
+ *  - fromConfig() degrading to "no cipher" warns on the same throttle instead
  *    of falling to silent plaintext at rest.
  *
  * @package Phlix\Shared\Security
@@ -73,18 +74,42 @@ final class SodiumTokenCipher implements TokenCipherInterface
     private const PREFIX = 'v1:';
 
     /**
-     * One-shot latch: the "encryption is OFF, tokens stored in plaintext"
-     * warning is logged at most once per worker process, mirroring how the
-     * estate's boot-time posture warnings avoid resident-worker log flooding
-     * while still never being silent.
+     * Count arm of the posture-warning re-fire law (finding shared-058): a
+     * warning fires on its first occurrence in this worker, then re-fires
+     * every Nth occurrence OR once the interval arm elapses — whichever
+     * comes first. The old once-per-worker latch hid a persistently broken
+     * posture behind a single boot-time line; a plain per-call warn floods
+     * hot paths. The throttle keeps long-lived workers honest, and every
+     * emitted line carries its cumulative occurrence count so operators see
+     * the volume evidence, not just a re-statement of the condition.
      */
-    private static bool $plaintextDegradeWarned = false;
+    private const WARN_REFIRE_EVERY = 1000;
 
-    /** One-shot latch for key-file posture warnings (unreadable/loose modes). */
-    private static bool $keyFileWarned = false;
+    /** Interval arm of the re-fire law, in seconds (monotonic clock). */
+    private const WARN_REFIRE_INTERVAL_SECONDS = 3600.0;
 
-    /** One-shot info latch for the legacy-plaintext passthrough branch. */
-    private static bool $legacyPassthroughNoted = false;
+    /** Throttle channel for the plaintext-at-rest degrade warning. */
+    private const WARN_CHANNEL_PLAINTEXT = 'plaintext';
+
+    /** Throttle channel for the key-file posture warnings (all reasons). */
+    private const WARN_CHANNEL_KEYFILE = 'keyfile';
+
+    /** Throttle channel for the legacy-plaintext passthrough notice. */
+    private const WARN_CHANNEL_LEGACY = 'legacy';
+
+    /** Live count arm of the re-fire law (shipped default; test seam may shrink it). */
+    private static int $warnRefireEvery = self::WARN_REFIRE_EVERY;
+
+    /** Live interval arm of the re-fire law in seconds (shipped default; test seam may shrink it). */
+    private static float $warnRefireIntervalSeconds = self::WARN_REFIRE_INTERVAL_SECONDS;
+
+    /**
+     * Per-channel throttle state: cumulative occurrences in this worker and
+     * the monotonic time of the last emission.
+     *
+     * @var array<string, array{count: int, lastFiredTime: float}>
+     */
+    private static array $warnThrottleStates = [];
 
     /**
      * @param string             $key    Raw 32-byte (SODIUM_CRYPTO_SECRETBOX_KEYBYTES) secret key
@@ -110,7 +135,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
     /**
      * Build a cipher from a host-config key string, or return null when no
      * usable cipher could be established (so the caller can degrade to
-     * store-as-is — now loudly, once per worker, never silently).
+     * store-as-is — now loudly on the shared throttle, never silently).
      *
      * Accepts the key as:
      *  - raw 32 bytes,
@@ -123,7 +148,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
      * the TLS/Ed25519 key material elsewhere in the estate (finding -013:
      * prefer zero-config encryption-on over silent plaintext). File-system
      * trouble never throws in a resident worker: it degrades to null with a
-     * one-time warning. A sodium-less runtime also degrades to null here
+     * throttled warning. A sodium-less runtime also degrades to null here
      * (never throws from the factory); direct construction throws.
      *
      * @param mixed              $rawKey  The host's configured token-encryption key (any type)
@@ -132,7 +157,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
      *
      * @return self|null A cipher when a valid 32-byte key was decoded or the
      *                   key file succeeded, else null (plaintext at rest,
-     *                   warned once)
+     *                   warned on a throttle)
      *
      * @since 0.60.0
      */
@@ -205,7 +230,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
      * Read (or first-use derive) the cipher's key from a 0600 file.
      *
      * Fail-safe by design: every file-system outcome degrades to null with a
-     * one-time warning — nothing here throws inside a resident worker, and no
+     * throttled warning — nothing here throws inside a resident worker, and no
      * key material is ever written to a log line.
      */
     private static function fromKeyFile(string $keyFile, ?LoggerInterface $logger): ?self
@@ -264,9 +289,9 @@ final class SodiumTokenCipher implements TokenCipherInterface
     }
 
     /**
-     * Decode an existing key file's contents into a cipher, warning (once) and
-     * degrading to null when the file is unreadable, malformed, or looser
-     * than 0600.
+     * Decode an existing key file's contents into a cipher, warning (on the
+     * shared key-file throttle) and degrading to null when the file is
+     * unreadable, malformed, or looser than 0600.
      */
     private static function cipherFromKeyFileContents(string $keyFile, ?LoggerInterface $logger): ?self
     {
@@ -290,50 +315,129 @@ final class SodiumTokenCipher implements TokenCipherInterface
         return new self($key, $logger);
     }
 
-    /** One-shot operator warning for the key-file leg (never names the path's contents). */
-    private static function warnKeyFile(string $reason, ?LoggerInterface $logger): void
+    /**
+     * The shared occurrence-count + interval throttle behind every posture
+     * warning channel (finding shared-058): registers one occurrence and
+     * decides whether the caller must emit. First occurrence always fires;
+     * after that a warning re-fires every Nth occurrence or once the
+     * monotonic interval has elapsed since the last emission, whichever
+     * comes first (an arm set to 0 disables it).
+     *
+     * @param string $channel One of the WARN_CHANNEL_* keys.
+     *
+     * @return int|null The 1-based cumulative occurrence count when the
+     *                  warning must fire, or null when suppressed.
+     */
+    private static function throttlePostureWarning(string $channel): ?int
     {
-        if (self::$keyFileWarned) {
-            return;
+        $state = self::$warnThrottleStates[$channel] ?? ['count' => 0, 'lastFiredTime' => 0.0];
+        $state['count']++;
+
+        $now = (float) hrtime(true) / 1e9;
+        $first = $state['count'] === 1;
+        $everyNth = self::$warnRefireEvery > 0 && $state['count'] % self::$warnRefireEvery === 0;
+        $intervalElapsed = ($now - $state['lastFiredTime']) >= self::$warnRefireIntervalSeconds;
+
+        if ($first || $everyNth || $intervalElapsed) {
+            $state['lastFiredTime'] = $now;
+            self::$warnThrottleStates[$channel] = $state;
+
+            return $state['count'];
         }
-        self::$keyFileWarned = true;
-        $logger?->warning(
-            'token-cipher: token encryption key file is unusable because ' . $reason
-            . '; continuing without it (logged once per worker).',
+
+        self::$warnThrottleStates[$channel] = $state;
+
+        return null;
+    }
+
+    /**
+     * The volume-evidence tail shared by every posture warning line: this
+     * worker's cumulative occurrence count plus the live re-fire law, so the
+     * log itself shows how noisy the broken posture is.
+     */
+    private static function postureThrottleNote(int $seen): string
+    {
+        return sprintf(
+            ' (seen %d time%s in this worker; re-logged every %d occurrences or %ds).',
+            $seen,
+            $seen === 1 ? '' : 's',
+            self::$warnRefireEvery,
+            (int) ceil(self::$warnRefireIntervalSeconds),
         );
     }
 
     /**
-     * One-shot operator warning when no cipher could be established, so the
-     * plaintext-at-rest degrade is loud exactly once per worker instead of
-     * silent (finding -013).
+     * Throttled operator warning for the key-file leg (never names the path's
+     * contents): first occurrence, then every Nth occurrence or interval
+     * elapsed, each line carrying its cumulative count.
+     */
+    private static function warnKeyFile(string $reason, ?LoggerInterface $logger): void
+    {
+        $seen = self::throttlePostureWarning(self::WARN_CHANNEL_KEYFILE);
+        if ($seen === null) {
+            return;
+        }
+
+        $logger?->warning(
+            'token-cipher: token encryption key file is unusable because ' . $reason
+            . '; continuing without it' . self::postureThrottleNote($seen),
+        );
+    }
+
+    /**
+     * Throttled operator warning when no cipher could be established, so the
+     * plaintext-at-rest degrade stays loud in a long-lived worker without
+     * flooding the log (finding -013, re-fire law shared-058).
      *
      * @param string $reason Clause naming why no cipher exists (unconfigured,
      *                       unusable key, or missing extension).
      */
     private static function warnPlaintextDegrade(string $reason, ?LoggerInterface $logger): void
     {
-        if (self::$plaintextDegradeWarned) {
+        $seen = self::throttlePostureWarning(self::WARN_CHANNEL_PLAINTEXT);
+        if ($seen === null) {
             return;
         }
-        self::$plaintextDegradeWarned = true;
+
         $logger?->warning(sprintf(
-            'token-cipher: token encryption is OFF because %s; OAuth tokens will be stored in PLAINTEXT at rest '
-            . '(logged once per worker). Provide a raw 32-byte, 64-char hex, or base64-of-32-bytes key '
-            . '(host token_encryption_key setting, or a 0600 key file) to enable it.',
+            'token-cipher: token encryption is OFF because %s; OAuth tokens will be stored in PLAINTEXT at rest%s'
+            . ' Provide a raw 32-byte, 64-char hex, or base64-of-32-bytes key'
+            . ' (host token_encryption_key setting, or a 0600 key file) to enable it.',
             $reason,
+            self::postureThrottleNote($seen),
         ));
     }
 
     /**
-     * Reset the one-shot warning/info latches. Test seam only (mirrors the
-     * estate's reset*ForTesting convention).
+     * Reset the posture-warning throttle state: per-channel counters and
+     * last-fire times are cleared and the live re-fire parameters return to
+     * the shipped defaults. Test seam only (mirrors the estate's
+     * reset*ForTesting convention).
      */
     public static function resetWarningLatchesForTesting(): void
     {
-        self::$plaintextDegradeWarned = false;
-        self::$keyFileWarned = false;
-        self::$legacyPassthroughNoted = false;
+        self::$warnThrottleStates = [];
+        self::$warnRefireEvery = self::WARN_REFIRE_EVERY;
+        self::$warnRefireIntervalSeconds = self::WARN_REFIRE_INTERVAL_SECONDS;
+    }
+
+    /**
+     * Shrink the posture-warning re-fire law for tests: the count arm fires
+     * every Nth occurrence (0 disables it) and the interval arm fires once
+     * N monotonic seconds have passed since the last emission (0 fires every
+     * occurrence). Counters are NOT reset here — pair with
+     * {@see self::resetWarningLatchesForTesting()}. Test seam only.
+     *
+     * @throws \InvalidArgumentException When an arm is negative.
+     */
+    public static function setWarningThrottleForTesting(int $everyOccurrences, float $intervalSeconds): void
+    {
+        if ($everyOccurrences < 0 || $intervalSeconds < 0) {
+            throw new \InvalidArgumentException('token-cipher warning throttle arms must not be negative.');
+        }
+
+        self::$warnRefireEvery = $everyOccurrences;
+        self::$warnRefireIntervalSeconds = $intervalSeconds;
     }
 
     /**
@@ -390,14 +494,16 @@ final class SodiumTokenCipher implements TokenCipherInterface
     {
         // Legacy plaintext (or anything not produced by this cipher): pass
         // through so an upgrade does not lock the user out of existing stored
-        // tokens. Noted once per worker — a configured cipher seeing untagged
-        // rows is expected only during the migration window (finding -043).
+        // tokens. Throttled, not latched (findings -043/shared-058): a
+        // configured cipher seeing untagged rows is expected only during the
+        // migration window, so the note fires on the first occurrence and
+        // every Nth/interval after that, each line carrying the volume count.
         if (!str_starts_with($cipher, self::PREFIX)) {
-            if (!self::$legacyPassthroughNoted) {
-                self::$legacyPassthroughNoted = true;
+            $seen = self::throttlePostureWarning(self::WARN_CHANNEL_LEGACY);
+            if ($seen !== null) {
                 $this->logger?->notice(
                     'token-cipher: decrypt() received an untagged value and is passing it through as '
-                    . 'legacy plaintext (logged once per worker).',
+                    . 'legacy plaintext' . self::postureThrottleNote($seen),
                 );
             }
             return $cipher;

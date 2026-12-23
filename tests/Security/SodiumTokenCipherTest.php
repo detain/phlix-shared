@@ -27,12 +27,13 @@ use Phlix\Shared\Security\TokenCipherInterface;
  *  1. every posture law the server original was built on (ported case-for-
  *     case from phlix-server tests/Unit/Server/Integrations/Trakt/
  *     SodiumTokenCipherTest.php): version-tagged round trip; legacy
- *     plaintext pass-through byte-identical with a one-shot note; null (never
+ *     plaintext pass-through byte-identical with a throttled note; null (never
  *     the envelope) on corrupt/truncated/wrong-key `v1:` material — a raw
  *     'v1:...' string must never reach an upstream as a bearer (finding
- *     -043); the raw/hex/base64 key ladder; the loud one-shot degrade
- *     (finding -013); the auto-derived 0600 key file with EXCLUSIVE-create
- *     publication (never clobber a racing winner) and fail-safe file legs.
+ *     -043); the raw/hex/base64 key ladder; the loud throttled degrade
+ *     (finding -013, re-fire law shared-058); the auto-derived 0600 key file
+ *     with EXCLUSIVE-create publication (never clobber a racing winner) and
+ *     fail-safe file legs.
  *
  *  2. WIRE COMPATIBILITY with the server original — the whole point of a
  *     promotion: envelopes are `base64(nonce || secretbox)` under the frozen
@@ -437,7 +438,117 @@ final class SodiumTokenCipherTest extends TestCase
         $this->assertSame(
             1,
             $log->countContaining('untagged value'),
-            'the migration-window passthrough is a one-shot notice, visible but never a flood'
+            'a small burst collapses to one line under the shipped throttle, visible but never a flood'
+        );
+    }
+
+    // ------------------------------------------------------------------
+    //  3b. shared-058: the throttle re-fires (count arm, interval arm) and
+    //      every emitted line carries its cumulative volume count.
+    // ------------------------------------------------------------------
+
+    /**
+     * The count arm: with the re-fire law shrunk to every 3rd occurrence (and
+     * the interval arm parked far out so only the count law can drive a
+     * re-fire), a sustained degrade re-fires on the first occurrence and every
+     * 3rd after it — never silently, never per call. The shipped 1000/3600s
+     * default is what makes the small-burst tests above collapse to one line.
+     */
+    public function test_plaintext_degrade_refires_every_nth_occurrence(): void
+    {
+        $log = new RecordingTokenCipherLogger();
+        SodiumTokenCipher::setWarningThrottleForTesting(3, 3_600_000.0);
+
+        for ($i = 0; $i < 6; $i++) {
+            SodiumTokenCipher::fromConfig(null, null, $log);
+        }
+
+        // Fires at occurrence 1 (first), 3 and 6 (every 3rd) = 3 lines, and
+        // each line states how many times this worker has seen the condition.
+        $this->assertSame(
+            3,
+            $log->countContaining('token encryption is OFF'),
+            'a persistently broken posture must re-surface, not hide behind one boot-time line'
+        );
+        $joined = implode("\n", $log->lines);
+        $this->assertStringContainsString('seen 1 time in this worker', $joined, 'the first line reports a single occurrence');
+        $this->assertStringContainsString('seen 6 times in this worker', $joined, 'the last line carries the cumulative volume evidence');
+    }
+
+    /**
+     * The interval arm: with the count arm disabled (0) and the interval set to
+     * 0s, every occurrence re-fires — proving the interval law, not just the
+     * count law, can drive a re-fire. The default (large) interval is what
+     * suppresses the second/third calls in the once-per-worker tests.
+     */
+    public function test_key_file_warning_refires_on_the_interval_arm(): void
+    {
+        $log = new RecordingTokenCipherLogger();
+        SodiumTokenCipher::setWarningThrottleForTesting(0, 0.0);
+
+        SodiumTokenCipher::fromConfig(null, '/dev/null/token.key', $log);
+        SodiumTokenCipher::fromConfig(null, '/dev/null/token.key', $log);
+        SodiumTokenCipher::fromConfig(null, '/dev/null/token.key', $log);
+
+        $this->assertSame(
+            3,
+            $log->countContaining('token encryption key file is unusable'),
+            'the interval arm re-fires the key-file posture warning independently of the count arm'
+        );
+    }
+
+    /**
+     * The passthrough notice rides the same throttle: a migration window that
+     * keeps serving untagged rows re-fires on the Nth occurrence and the
+     * latest line reports the cumulative count, so operators see the volume.
+     */
+    public function test_legacy_passthrough_notice_refires_and_reports_volume(): void
+    {
+        $log = new RecordingTokenCipherLogger();
+        SodiumTokenCipher::setWarningThrottleForTesting(2, 3_600_000.0);
+        $cipher = $this->cipher($log);
+
+        $cipher->decrypt('legacy-a'); // occurrence 1 — fires (first)
+        $cipher->decrypt('legacy-b'); // occurrence 2 — fires (every 2nd)
+        $cipher->decrypt('legacy-c'); // occurrence 3 — suppressed
+        $cipher->decrypt('legacy-d'); // occurrence 4 — fires (every 2nd)
+
+        $this->assertSame(
+            3,
+            $log->countContaining('untagged value'),
+            'the migration-window passthrough re-fires on the count arm, not once and never again'
+        );
+        $this->assertStringContainsString(
+            'seen 4 times in this worker',
+            implode("\n", $log->lines),
+            'the newest note reports the cumulative untagged-row volume'
+        );
+    }
+
+    /**
+     * The reset seam must restore BOTH the shipped throttle parameters and the
+     * per-channel counters — a leaked shrunk throttle would otherwise let a
+     * later test see re-fires the production default forbids.
+     */
+    public function test_reset_warning_latches_restores_the_shipped_throttle_and_counters(): void
+    {
+        $log = new RecordingTokenCipherLogger();
+        SodiumTokenCipher::setWarningThrottleForTesting(1, 0.0); // fire every occurrence
+        SodiumTokenCipher::fromConfig(null, null, $log);
+        SodiumTokenCipher::fromConfig('', null, $log);
+        $this->assertSame(2, $log->countContaining('token encryption is OFF'));
+
+        SodiumTokenCipher::resetWarningLatchesForTesting();
+
+        // Defaults restored + counters cleared: a fresh single burst collapses
+        // back to one line (count arm 1000, interval arm 3600s).
+        $after = new RecordingTokenCipherLogger();
+        SodiumTokenCipher::fromConfig(null, null, $after);
+        SodiumTokenCipher::fromConfig('', null, $after);
+        $this->assertSame(
+            1,
+            $after->countContaining('token encryption is OFF'),
+            'reset returns the shipped throttle, not the test-shrunk one'
         );
     }
 
