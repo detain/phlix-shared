@@ -82,6 +82,23 @@
         "stan": "phpstan analyze --no-progress",
         "cs": "phpcs --standard=PSR12 src/",
         "cs-tests": "phpcs --standard=phpcs-tests.xml",
-        "psalm": "psalm --no-progress"
+        "psalm": "psalm --no-progress",
+        "check": [
+            "@composer validate --strict --no-check-publish",
+            "@cs",
+            "@cs-tests",
+            "@stan",
+            "@psalm",
+            "@test",
+            "@php scripts/security-audit-check.php"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Run the PHPUnit suite (CI phpunit job; CI adds --coverage-clover for its uploads).",
+        "stan": "Analyze src/ with PHPStan at the declared level (CI phpstan job; CI renders --error-format=github).",
+        "cs": "Check src/ against strict PSR-12, warnings fail (CI phpcs job, first step; CI forces --colors).",
+        "cs-tests": "Check tests/ against the documented test-idiom ruleset (CI phpcs job, second step).",
+        "psalm": "Analyze with Psalm at the declared errorLevel (CI psalm job; CI adds --show-info=false).",
+        "check": "Full CI gate sequence in CI job order: composer validate --strict, phpcs src/ and tests/, PHPStan, Psalm, PHPUnit, and the whole-lock security audit last — mirrors .github/workflows/ci.yml so a contributor reproduces the bar without reading it."
     }
 }
