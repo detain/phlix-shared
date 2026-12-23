@@ -73,7 +73,7 @@ kept deliberately: those tests are what stop this prose from drifting.
 | **pin**, **lock** | A test that fails when a stated fact stops being true ("pinned at 0", "the family pin refuses…"). |
 | **wave** | A scheduled batch of consumer migrations across repos — the S1/S2 adoption waves, the v0.57 consolidation wave. |
 | **honest `null`** | A degrade path that returns a value saying "no" (with a throttled warning) instead of throwing or faking success; the house posture inside a resident worker. |
-| **lockstep** | Version facts move together: `Version::VERSION` = git tag = `CHANGELOG.md` heading = the README stamps below; see `Versioning`. |
+| **lockstep** | Version facts move together: `Version::VERSION` = git tag = `CHANGELOG.md` heading = the README stamps below; see AGENTS.md "Versioning". |
 
 The practical first-read path skips the census: Requirements → Installation →
 Package layout → Consumer examples. `Status` and `Adoption disposition` are
@@ -446,7 +446,7 @@ composer require detain/phlix-shared:^0.60
 Below 1.0 the caret does not admit the next minor: `^0.60` accepts every 0.60.x
 patch but not 0.61.0, so this pin must be rotated at each minor release — a
 stale install line silently pins new adopters to the old release. The README
-stamps rotate in lockstep with every cut (see `Versioning`).
+stamps rotate in lockstep with every cut (see AGENTS.md "Versioning").
 
 ## Package layout
 
@@ -480,13 +480,16 @@ part of the estate checkouts.)
 
 ## Adoption disposition
 
-Some published classes show zero `use` sites in the consumer trees. That is
+Some published classes show zero `use` sites in the consumer trees, or in
+only part of them — a surface live in one tree and still owed in the others
+keeps its row here, and the Basis column says which is which. That is
 a decision, not an accident — this is the single home for why each such
 surface exists. Every statement below was measured 2026-11-27 with
 `git grep` against the committed `master` trees of phlix-server, phlix-hub
 and phlix-console-client (import census: `Phlix\Shared\…` references; twin
 census: a same-named `class|interface|enum|trait` declaration in the host's
-own `src/`); re-derive before restating. Disposition vocabulary:
+own `src/`); the `Http\Envelope` row alone was re-derived 2026-12-23 against
+those same three trees. Re-derive before restating. Disposition vocabulary:
 
 - **adopt-by-wave** — consumer swap-in is the recorded remedy; the class
   header carries the matching `ADOPTION STATUS — INERT` paragraph.
@@ -499,7 +502,7 @@ own `src/`); re-derive before restating. Disposition vocabulary:
 
 | Surface | Since | Disposition | Basis |
 | --- | --- | --- | --- |
-| `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; console's private `decode()` carries the characterization until the dependency wave flips it |
+| `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; **console has already flipped** — `src/Api/ApiClient.php` imports the class and its `decode()` delegates to `Envelope::classify()` (d78b34c, 2026-12-10, landed together with the `^0.60.0` pin), so what is still owed is the server/hub emit-side swap; the header's `ADOPTION STATUS — INERT` paragraph predates that flip and needs its own correction |
 | `Http\ErrorEnvelope` | 0.57.0 | adopt-by-wave | hosts hand-roll the envelope today; swap-in lands its named fixes (see header) |
 | `Http\ReasonPhrases` | 0.57.0 | adopt-by-wave | reason-phrase table currently duplicated as host literals |
 | `Http\StaticPathPolicy` | 0.57.0 | adopt-by-wave | static-path law enforced per host until swap |
