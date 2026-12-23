@@ -26,7 +26,12 @@
         these two lines.
 
         THE CURRENT SELF-PIN, re-derived 2026-12-11 at the v0.60.0 cut
-        (program phlix-plate-1211 lane P12a, base dcedee4f0, phpcs 4.0.4).
+        (program phlix-plate-1211 lane P12a, base dcedee4f0, phpcs 4.0.4);
+        figure re-measured 2026-12-23 at base e7c47525 (lane
+        phlix-shared::S-shared-053, phpcs 4.0.4) — the +2 sits in
+        SodiumTokenCipherTest, pre-dating this lane's change, which itself
+        adds header lines to the corpus fixture with ZERO new warnings
+        (the fixture scores 0 in both reports).
         The previous pin, re-derived 2026-11-27 at master @ 184b775 on the
         pinned phpcs 4.0.4 (first measured at the 2d5b4e2 base, then
         re-measured at each landing tip as the S-shared-18, S-shared-39 and
@@ -41,13 +46,13 @@
         "0 errors and 28 warnings", so the tripwire measured nothing.) The
         gate now reports:
 
-            A TOTAL OF 0 ERRORS AND 264 WARNINGS WERE FOUND IN 19 FILES
+            A TOTAL OF 0 ERRORS AND 266 WARNINGS WERE FOUND IN 19 FILES
 
-        with `--report=source` attributing all 264 to a single sniff,
+        with `--report=source` attributing all 266 to a single sniff,
         Generic.Files.LineLength, and zero fixable markers in the full
         report — long lines in generated-pin fixtures dominate (104
         ServerSettingsSchemaTest, 41 OriginPolicyTest, 35 HubSettingsSchemaTest,
-        21 SettingsSchemaAssertions, 4 SodiumTokenCipherTest, 59 spread over
+        21 SettingsSchemaAssertions, 6 SodiumTokenCipherTest, 59 spread over
         the remaining 14 files).
         DRIFT RITUAL: every step that adds test lines rotates the figure
         above. Re-measure with `phpcs --standard=phpcs-tests.xml
@@ -93,7 +98,7 @@
         and `-n` still exits 0 while deleting warnings from the report. Run
         this ruleset's own corpus without the config line below, phpcs
         4.0.4 exits 2. A gate that trusts its exit code would therefore be
-        permanently red here over the 264 pre-existing LineLength warnings
+        permanently red here over the 266 pre-existing LineLength warnings
         (long lines in generated-pin fixtures, none of them fixable), and
         the next person would silence it with `-n`. Re-measure this sentence
         on any phpcs major bump (the 3.13.6-to-4.0.4 bump above is that

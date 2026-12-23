@@ -1,20 +1,27 @@
 <?php
 
 /**
- * Migration checksum corpus fixture — generated data, hand-edit only via re-harvest.
+ * Migration checksum corpus fixture — GENERATED data, do not hand-edit.
  *
- * Produced by /tmp/opencode/shrecap-1216/harvest-m31.php on 2026-12-16 (lane shrecap
- * re-harvest of the 2026-12-10 L-shared-harvest-1210 refresh of the 2026-11-19 v0.57 leg
- * 0.12 (M-31) fixture): every consumer migration file, hashed by the CONSUMER's own
- * MigrationRunner::checksum (server via reflection on the private static; hub public) at
- * the generation tips recorded below. consumer_checksum
- * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 199 files
- * at harvest time (re-harvest gate log /tmp/opencode/shrecap-1216/harvest-run.log,
- * corpus=199 mismatches=0).
+ * Produced by scripts/harvest-migration-corpus.php in this repository; refresh it
+ * by running that script, never by editing this file (finding shared-094: earlier
+ * headers cited an ephemeral /tmp generator, which made the re-harvest loop
+ * unreproducible from the repo).
  *
- * Generation tips: phlix-server b99a4139baa87d1fc2330b079241c4aa34ee540a /
- * phlix-hub 79a40669365f821f102fac499c14ea77a0c634dd.
- * Rows ordered by (repo, relpath) strcmp; relpath is basename under <repo>/migrations/.
+ * Every consumer migration file, hashed by the CONSUMER's own
+ * MigrationRunner::checksum (server via reflection on the private static; hub
+ * public) at the generation tips recorded below. consumer_checksum
+ * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 199
+ * files at harvest time; the harvest writes nothing if any file diverges.
+ *
+ * Lineage: v0.57 leg 0.12 (M-31) design pre-proof harness, first harvested 2026-11-19,
+ * refreshed 2026-12-10 (L-shared-harvest-1210) and 2026-12-16 (lane shrecap-1216).
+ * Those runs cited an ephemeral /tmp generator; the generator is this file.
+ *
+ * Generation tips: phlix-server 735dba9b3a05c901864abe093df5d83d8a89175e /
+ * phlix-hub d97d3128565e2ba64cb3ca78d3d002cada151434.
+ * Rows ordered by (repo, relpath) strcmp; relpath is basename under
+ * <repo>/migrations/. Census: 54 phlix-hub, 145 phlix-server.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
