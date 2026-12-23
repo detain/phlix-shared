@@ -98,7 +98,13 @@ ships by default, the human on-ramp the git-tree authority cannot reach.
 Depth beyond these gates:
 
 - [`README.md`](README.md) — usage, the bundled-schema census, and the
-  "Adding a server settings key (runbook)" walk-through.
+  "Adding a server settings key (runbook)" walk-through. Its
+  "How to read this README" section is the glossary for the bare estate
+  ticket IDs (`S-shared-10`, `SV-4.9`, `M-34`, …) and the house vocabulary
+  ("arm", "seam", "twin", "inert", "frozen-for-hosts", "ladder", "leg",
+  "law") this file and the README both use: those IDs have no public
+  tracker — the sentence around each one states the fact in full, and the
+  ID only records which internal plan step made the change.
 - The developer pages under
   [`detain/phlix-docs/docs/dev`](https://github.com/detain/phlix-docs/tree/master/docs/dev)
   (`shared-schemas.md`, `arr-clients.md`, `relay-protocol.md`).

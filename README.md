@@ -25,6 +25,60 @@ filesystem outcome degrades to `null` with a throttled warning instead of
 throwing inside a resident worker. Everything else in `src/` does no I/O at
 all; see [`AGENTS.md`](AGENTS.md) (in the git checkout; it is excluded from the Composer archive).
 
+## How to read this README
+
+With [`CONTRIBUTING.md`](CONTRIBUTING.md) this is one of only two substantial
+prose files a `composer require` delivers — `composer.json`'s
+`archive.exclude` drops [`AGENTS.md`](AGENTS.md), `CHANGELOG.md` and
+`CALIBER_LEARNINGS.md` from the package — so the estate's house vocabulary has
+to be decoded here rather than assumed. Two things to know before the dense
+`Status` census.
+
+**1. Bare ticket IDs are provenance, not links.** Tokens such as
+`S-shared-10`, `S-lastfm-18b`, `SV-4.9`, `SV-4.15`, `LW-053`, `C-09`,
+`HB-0.1`, `E-09`, `M-34`, `TXMUTEX-A`, and the bare-number `S1`, `S4`, `S74`,
+`S433` form, are step and finding IDs from the private `detain/phlix` estate
+plan and its review corpus. **There is no public tracker behind them and no
+link to add.** Read them the way you read a dated entry: the sentence they sit
+in states the fact in full, and the ID only records which internal step made
+the change. Two of them carry weight for an importer, so they are named again
+where they matter:
+
+| ID | What it tells you |
+| --- | --- |
+| `S-shared-10` | `Arr\SecretRedactor` moved to `Security\SecretRedactor`. The old name still resolves through a `class_alias` shim, so an existing `use` line keeps working. |
+| `S-lastfm-18b` | `Security\SodiumTokenCipher` was lifted out of phlix-server's Trakt integration and stayed wire-compatible with the server original, so ciphertexts minted before the promotion still decrypt. |
+
+Where an ID sits inside a tool-pinned sentence — a `Status` census figure that
+[`tests/VersionTest.php`](tests/VersionTest.php) parses, or a call shape that
+[`tests/ReadmeExamplesTest.php`](tests/ReadmeExamplesTest.php) greps — it is
+kept deliberately: those tests are what stop this prose from drifting.
+
+**2. House vocabulary.** The coined words that carry meaning in this file:
+
+| Term | Means |
+| --- | --- |
+| **arm** | One selectable code path of a single API — a variant, not a separate feature. `Hmac` has a colon-hex arm and a `SEPARATOR_EQUALS` arm; `redactUri()` and `redactBearer()` are the pattern arms of one redaction kernel. |
+| **seam** | A boundary opened on purpose so a caller can substitute — usually an injectable interface (`ArrTransportInterface`, a PSR-3 logger) that lets real I/O be swapped for a fake. |
+| **twin** | A same-named class a consumer repo still keeps privately. "Exact twin" means the two bodies were identical at lift time; "no twin" is what makes a published class safe to be the single home. |
+| **inert** | Qualified, and it means one of two things. **Adoption-inert** — the `ADOPTION STATUS — INERT` paragraph in a `src/` class header — means published and tested here but imported by no host yet: the code is live, the adoption is not. **Behavioral inert** — `TxEnd::INERT` — means a path that runs, changes nothing, and reports success. |
+| **frozen-for-hosts** | A disposition: no host twin exists and none is planned; the class is published for plugins, for clients, or as a companion type reached through another surface. |
+| **adopt-by-wave**, **per-repo-by-design** | The other two dispositions — a consumer swap-in is recorded and pending, versus both hosts keeping live private twins on purpose. All three are restated with the measured table under `Adoption disposition` below. |
+| **charter** | This package's founding rule — pure interfaces and value objects, zero I/O — and the two exceptions named in the paragraph at the top of this file. |
+| **law** | A rule that is enforced, not merely described: a test in this repo reddens when the behavior moves. |
+| **kernel** | The pure logic of something, lifted out of the I/O that used to wrap it. |
+| **leg** | One side of a round trip, or one branch of a comparison — the `encode()` leg, the live-database leg of a two-legged test. |
+| **ladder** | An ordered fallback chain tried top-down until one arm succeeds — `fromConfig()`'s raw / 64-hex / base64 / key-file ladder. |
+| **roster**, **census** | The authoritative list of what exists, and the act of counting it. Both are pinned here: a schema key roster, a version census, an import census. |
+| **pin**, **lock** | A test that fails when a stated fact stops being true ("pinned at 0", "the family pin refuses…"). |
+| **wave** | A scheduled batch of consumer migrations across repos — the S1/S2 adoption waves, the v0.57 consolidation wave. |
+| **honest `null`** | A degrade path that returns a value saying "no" (with a throttled warning) instead of throwing or faking success; the house posture inside a resident worker. |
+| **lockstep** | Version facts move together: `Version::VERSION` = git tag = `CHANGELOG.md` heading = the README stamps below; see `Versioning`. |
+
+The practical first-read path skips the census: Requirements → Installation →
+Package layout → Consumer examples. `Status` and `Adoption disposition` are
+there to help you choose *which* class to depend on, not to get started.
+
 ## Status
 
 **v0.60.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, this paragraph, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in v0.60.0. Cumulative surface:
