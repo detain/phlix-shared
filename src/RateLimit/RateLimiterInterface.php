@@ -25,6 +25,12 @@ namespace Phlix\Shared\RateLimit;
  * object. Concrete DB-backed profiles (the repos' DbRateLimiter /
  * RateLimitProfiles) stay per-repo: they are storage wiring, not contract.
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\RateLimit` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); both hosts run live private
+ * twins under their own `src/Common/RateLimit/`. Ledger row: README
+ * "Adoption disposition".
+ *
  * @package Phlix\Shared\RateLimit
  * @since 0.57.0
  */

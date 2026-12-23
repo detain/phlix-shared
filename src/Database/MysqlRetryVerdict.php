@@ -40,6 +40,12 @@ namespace Phlix\Shared\Database;
  *    transaction-alive server-side after failure, so everything else,
  *    including unknown codes (driverCode() ?? 0), keeps landed behavior.
  *
+ * adoption: reserved (frozen-for-hosts) — zero direct imports in the
+ * estate host trees (server/hub/console + plugin census, re-derived
+ * 2026-12-23): companion enum, reached through the adopted
+ * {@see MysqlRetryPolicy} surface. Ledger row: README "Adoption
+ * disposition".
+ *
  * @see MysqlRetryPolicy
  *
  * @package Phlix\Shared\Database

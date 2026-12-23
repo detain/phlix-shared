@@ -23,6 +23,12 @@ namespace Phlix\Shared\Metrics;
  * row shapes are the wire contract the admin metrics panels of both hosts
  * render.
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\Metrics` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); both hosts render through their
+ * own local `Stats/Metrics/` repository contracts (twin census). Ledger
+ * row: README "Adoption disposition".
+ *
  * @package Phlix\Shared\Metrics
  * @since 0.57.0
  */

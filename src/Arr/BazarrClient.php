@@ -26,6 +26,12 @@ use RuntimeException;
  * class as effectively final. Flipping `final` is a BREAKING change to
  * coordinate at a release seam once the doubles move behind a seam.
  *
+ * adoption: reserved (frozen-for-hosts) — zero imports of
+ * `Phlix\Shared\Arr\BazarrClient` in the estate host trees
+ * (server/hub/console + plugin census, re-derived 2026-12-23); no twin,
+ * no factory arm yet (see `ArrClientFactory`) — published client awaiting
+ * a factory arm + consumer. Ledger row: README "Adoption disposition".
+ *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
  * @api

@@ -13,7 +13,7 @@ namespace Phlix\Shared\Http;
 
 /**
  * Canonical envelope CLASSIFICATION kernel — the parse twin of
- * {@see ErrorEnvelope} (v0.57 wave; finding phlix-console-api-021).
+ * {@see ErrorEnvelope} (0.60.0; finding phlix-console-api-021).
  *
  * ErrorEnvelope owns the EMIT side of the estate's JSON envelope law (the
  * `{error, code}` body). This class owns the mirror question every client
@@ -56,14 +56,22 @@ namespace Phlix\Shared\Http;
  *    bytes, and every nominated message is a server-supplied string, not a
  *    registry member.
  *
- * ADOPTION STATUS — INERT (pending consumer adoption): no consumer imports
- * `Phlix\Shared\Http\Envelope` yet, mirroring the ErrorEnvelope precedent
- * above. phlix-console-client carries the characterization today inside its
- * private decode(); the consumer flip requires that repo to add the package
- * dependency first (it has no `detain/phlix-shared` pin in its
- * `composer.json`/`composer.lock` at this writing — verified at this pass),
- * so adoption lands with the dependency wave, not before it. The corpus in
- * this repo's `EnvelopeTest` pins the table above so the future flip is
+ * ADOPTION STATUS — LIVE (console), PENDING (server/hub): phlix-console-client
+ * has flipped. `src/Api/ApiClient.php` imports this class (:47) and its
+ * `decode()` delegates the verdict to `Envelope::classify()` (:1980), landed
+ * in d78b34c (2026-12-10) together with the repo's `detain/phlix-shared`
+ * `^0.60.0` pin — census re-derived 2026-12-23. What is still owed is the
+ * EMIT side: `Phlix\Shared\Http` has zero imports in the committed
+ * phlix-server `src/` tree and zero in the committed phlix-hub `src/` tree,
+ * so both hosts still hand-roll the `{error, code}` body through their
+ * private `Response::error()` twins (see
+ * {@see ErrorEnvelope} above). phlix-server carries
+ * `tests/Unit/Server/Http/EnvelopeWireCorpusTest.php`, whose header states
+ * the same plan: those pins are the mechanical before/after equality proof
+ * the adoption commit must satisfy. Until the emit wave lands, treating any
+ * behavior here as host-live behavior is wrong for the emit side and right
+ * for the parse side — console is the live consumer. The corpus in this
+ * repo's `EnvelopeTest` pins the table above so the remaining flip is
  * mechanical and byte-checked, not re-invented.
  *
  * @see \Phlix\Shared\Http\ErrorEnvelope for the emit-side twin.

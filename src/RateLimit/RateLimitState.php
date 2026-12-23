@@ -22,6 +22,11 @@ namespace Phlix\Shared\RateLimit;
  * Exact twin (v0.57 leg 0.9, M-11): the server and hub copies were
  * byte-identical on disk modulo namespace, `@package`, and header prose.
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\RateLimit` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); state records live privately in
+ * both hosts (twin census). Ledger row: README "Adoption disposition".
+ *
  * @since 0.57.0
  */
 final class RateLimitState

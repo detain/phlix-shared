@@ -26,6 +26,14 @@ namespace Phlix\Shared\Updates;
  * `updateCommand` is a copy-to-clipboard string ONLY: neither host ever
  * executes it (both twin docblocks state the law; it is preserved here).
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\Updates` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); both hosts render their own live
+ * twins (`src/Server/Updates/`, `src/Hub/Updates/`). The kit's fate —
+ * delete these dead shared copies vs a host cutover — is the owner-pending
+ * ruling on S-shared-020; this stamp records posture, not fate. Ledger
+ * row: README "Adoption disposition".
+ *
  * @package Phlix\Shared\Updates
  * @since 0.57.0
  */

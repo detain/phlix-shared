@@ -46,6 +46,12 @@ use const JSON_UNESCAPED_UNICODE;
  * CLI; a package-resident marker would lie to the merge tooling). The
  * suite pins that negative law.
  *
+ * adoption: reserved (frozen-for-hosts) — zero imports in the estate host
+ * trees (server/hub/console + plugin census, re-derived 2026-12-23); no
+ * host twin exists and none is planned — the canonical CLI envelope shape,
+ * exercised by this package's suite. Ledger row: README "Adoption
+ * disposition".
+ *
  * @throws JsonException never thrown by this class itself — documented per
  *                       method for callers that build on the kernels.
  *

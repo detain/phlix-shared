@@ -45,6 +45,12 @@ use function rtrim;
  * it can diff host corpora); the ledger rehearsal against real MySQL stays
  * a consumer-side pre-delegation gate, not this kernel's proof burden.
  *
+ * adoption: reserved (frozen-for-hosts) — zero imports in the estate host
+ * trees (server/hub/console + plugin census, re-derived 2026-12-23); no
+ * host twin exists and none is planned — the ledger checksum kernel,
+ * exercised by this package's suite. Ledger row: README "Adoption
+ * disposition".
+ *
  * @package Phlix\Shared\Database
  * @since 0.57.0
  */

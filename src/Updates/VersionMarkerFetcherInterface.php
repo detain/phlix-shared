@@ -29,6 +29,14 @@ namespace Phlix\Shared\Updates;
  * (the S170 defect class). This contract has no such fork: there is one code
  * path, and the suite drives it.
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\Updates` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); the fetcher seams live privately
+ * in both hosts (twin census). The kit's fate — delete these dead shared
+ * copies vs a host cutover — is the owner-pending ruling on S-shared-020;
+ * this stamp records posture, not fate. Ledger row: README "Adoption
+ * disposition".
+ *
  * @package Phlix\Shared\Updates
  * @since 0.57.0
  */

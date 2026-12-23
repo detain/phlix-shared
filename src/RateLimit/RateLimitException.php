@@ -27,6 +27,12 @@ use function time;
  * it did not have, and no existing consumer wire shape changes: the 429
  * envelope copy is identical on both hosts today.
  *
+ * adoption: unadopted (per-repo-by-design) — zero imports of
+ * `Phlix\Shared\RateLimit` in the estate host trees (server/hub/console +
+ * plugin census, re-derived 2026-12-23); both hosts throw their own
+ * host-local copies (twin census). Ledger row: README "Adoption
+ * disposition".
+ *
  * @package Phlix\Shared\RateLimit
  * @since 0.57.0
  */

@@ -26,6 +26,12 @@ namespace Phlix\Shared\Security;
  * keys are filtered to strings, so numeric JSON keys are dropped rather than
  * arriving as PHP int offsets.
  *
+ * adoption: reserved (frozen-for-hosts) — zero direct imports in the
+ * estate host trees (server/hub/console + plugin census, re-derived
+ * 2026-12-23): the segment-split value type is consumed through the
+ * adopted {@see Jwt::verify()} surface and plugin code. Ledger row:
+ * README "Adoption disposition".
+ *
  * @package Phlix\Shared\Security
  * @since 0.56.0
  */

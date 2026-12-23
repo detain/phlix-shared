@@ -28,6 +28,12 @@ namespace Phlix\Shared\Auth;
  * just as it satisfies the DATE_SUB comparison — inside grace, never an
  * out-of-grace false on fresh writes.
  *
+ * adoption: reserved (frozen-for-hosts) — zero imports in the estate host
+ * trees (server/hub/console + plugin census, re-derived 2026-12-23); no
+ * host twin exists and none is planned — session-family grace math
+ * published for host auth audits. Ledger row: README "Adoption
+ * disposition".
+ *
  * @package Phlix\Shared\Auth
  * @since 0.56.0
  */

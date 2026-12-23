@@ -14,6 +14,12 @@ namespace Phlix\Shared\Arr;
 /**
  * Common interface for Sonarr/Radarr API clients.
  *
+ * adoption: reserved (frozen-for-hosts) — zero imports of
+ * `Phlix\Shared\Arr\ArrClientInterface` in the estate host trees
+ * (server/hub/console + plugin census, re-derived 2026-12-23): hosts bind
+ * the concrete clients; this is the type contract of the sanctioned Arr
+ * family. Ledger row: README "Adoption disposition".
+ *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
  */

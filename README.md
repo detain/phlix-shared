@@ -62,6 +62,7 @@ kept deliberately: those tests are what stop this prose from drifting.
 | **seam** | A boundary opened on purpose so a caller can substitute — usually an injectable interface (`ArrTransportInterface`, a PSR-3 logger) that lets real I/O be swapped for a fake. |
 | **twin** | A same-named class a consumer repo still keeps privately. "Exact twin" means the two bodies were identical at lift time; "no twin" is what makes a published class safe to be the single home. |
 | **inert** | Qualified, and it means one of two things. **Adoption-inert** — the `ADOPTION STATUS — INERT` paragraph in a `src/` class header — means published and tested here but imported by no host yet: the code is live, the adoption is not. **Behavioral inert** — `TxEnd::INERT` — means a path that runs, changes nothing, and reports success. |
+| **`adoption: reserved` / `adoption: unadopted`** | The one-line stamp a zero-adoption `src/` class header carries (S-shared-017), naming which of the two dispositions below it is: `reserved` for frozen-for-hosts, `unadopted` for per-repo-by-design. The stamp and its README ledger row must agree; the stamp is what a reader sees at the code, the row is what a reader sees at the census. |
 | **frozen-for-hosts** | A disposition: no host twin exists and none is planned; the class is published for plugins, for clients, or as a companion type reached through another surface. |
 | **adopt-by-wave**, **per-repo-by-design** | The other two dispositions — a consumer swap-in is recorded and pending, versus both hosts keeping live private twins on purpose. All three are restated with the measured table under `Adoption disposition` below. |
 | **charter** | This package's founding rule — pure interfaces and value objects, zero I/O — and the two exceptions named in the paragraph at the top of this file. |
@@ -488,11 +489,19 @@ surface exists. Every statement below was measured 2026-11-27 with
 `git grep` against the committed `master` trees of phlix-server, phlix-hub
 and phlix-console-client (import census: `Phlix\Shared\…` references; twin
 census: a same-named `class|interface|enum|trait` declaration in the host's
-own `src/`); the `Http\Envelope` row alone was re-derived 2026-12-23 against
-those same three trees. Re-derive before restating. Disposition vocabulary:
+own `src/`); the `Http\Envelope` row was re-derived 2026-12-23 against
+those same three trees, and the whole table was re-derived again the same
+day against those three plus every `phlix-plugin-*/src` tree, the
+`phlix-testkit` and `phlix-devtools` trees (the S-shared-017 stamp sweep —
+zero non-flagship consumer turned up for any row). Re-derive before
+restating. Each row's class header carries the matching stamp: the
+`ADOPTION STATUS — INERT` paragraph for **adopt-by-wave**, the
+`adoption: reserved` / `adoption: unadopted` line for the other two.
+Disposition vocabulary:
 
 - **adopt-by-wave** — consumer swap-in is the recorded remedy; the class
-  header carries the matching `ADOPTION STATUS — INERT` paragraph.
+  header carries the matching `ADOPTION STATUS` paragraph — `INERT` while
+  no host imports it, `LIVE (…)/PENDING (…)` once a flip has landed.
 - **per-repo-by-design** — both hosts run live private twins today; the
   shared copy is the canonical lift awaiting any future de-duplication wave
   (none scheduled).
@@ -502,7 +511,7 @@ those same three trees. Re-derive before restating. Disposition vocabulary:
 
 | Surface | Since | Disposition | Basis |
 | --- | --- | --- | --- |
-| `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; **console has already flipped** — `src/Api/ApiClient.php` imports the class and its `decode()` delegates to `Envelope::classify()` (d78b34c, 2026-12-10, landed together with the `^0.60.0` pin), so what is still owed is the server/hub emit-side swap; the header's `ADOPTION STATUS — INERT` paragraph predates that flip and needs its own correction |
+| `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; **console has already flipped** — `src/Api/ApiClient.php` imports the class and its `decode()` delegates to `Envelope::classify()` (d78b34c, 2026-12-10, landed together with the `^0.60.0` pin), so what is still owed is the server/hub emit-side swap; the header now reads `ADOPTION STATUS — LIVE (console), PENDING (server/hub)` (restated by S-shared-017, which also pinned the kernel's wave as 0.60.0) |
 | `Http\ErrorEnvelope` | 0.57.0 | adopt-by-wave | hosts hand-roll the envelope today; swap-in lands its named fixes (see header) |
 | `Http\ReasonPhrases` | 0.57.0 | adopt-by-wave | reason-phrase table currently duplicated as host literals |
 | `Http\StaticPathPolicy` | 0.57.0 | adopt-by-wave | static-path law enforced per host until swap |
