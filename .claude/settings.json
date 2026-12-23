@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/my/.nvm/versions/node/v24.15.0/bin/caliber learn finalize --auto",
+            "command": "caliber learn finalize --auto",
             "description": "Caliber: finalizing session learnings"
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/my/.nvm/versions/node/v24.15.0/bin/caliber learn observe",
+            "command": "caliber learn observe",
             "description": "Caliber: recording tool usage for session learning"
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/my/.nvm/versions/node/v24.15.0/bin/caliber learn observe --failure",
+            "command": "caliber learn observe --failure",
             "description": "Caliber: recording tool failure for session learning"
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/my/.nvm/versions/node/v24.15.0/bin/caliber learn observe --prompt",
+            "command": "caliber learn observe --prompt",
             "description": "Caliber: recording user prompt for correction detection"
           }
         ]
