@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Security;
 
+use InvalidArgumentException;
+
 /**
  * HMAC-SHA256 signature computation and verification helper.
  *
@@ -41,12 +43,14 @@ namespace Phlix\Shared\Security;
  * red-first byte-pinned against recorded `sha256=` fixtures there) reuse
  * this one audited primitive instead of hand-rolling the envelope — the
  * "false-SSOT with zero importers is itself the defect" debt, paid forward.
- * Both public entry points additionally assert that the separator is one of
- * the two constants: a computed separator could in principle collide across
- * arms, and two constants exist to be enforced. Being an `assert()`, the
- * guard is active in development (`zend.assertions=1`) and compiled out in
- * production (`0`/`-1`), so the wire behavior of valid calls is unchanged in
- * either mode.
+ * Both public entry points additionally enforce that the separator is one
+ * of the two constants: a computed separator could in principle collide
+ * across arms, and two constants exist to be enforced. The guard is a true
+ * throw (`InvalidArgumentException`), not an `assert()` — shared-063
+ * (FUZZ-007) convicted the old form: an `assert()` is compiled out under
+ * `zend.assertions=0`/`-1`, the production default, so the check silently
+ * vanished exactly where it mattered. Valid calls never reach the throw, so
+ * the wire behavior of the frozen envelopes is unchanged in either mode.
  *
  * Argument order (known wart). `compute()` takes the secret second
  * (`compute(payload, secret, separator)`) while `verify()` takes it third,
@@ -80,23 +84,25 @@ final class Hmac
      * Separator membership law: exactly the two wire-frozen envelope
      * constants, never a computed string (one could collide across arms).
      *
-     * A development-mode guard called at each public boundary: `assert()`
-     * is active under `zend.assertions=1` and compiled out entirely under
-     * `0`/`-1`, so production keeps the pre-guard wire behavior
-     * byte-for-byte — BC law for the frozen envelopes. Every live call
-     * site in the estate already hands over a constant or the default.
+     * A true throw called at each public boundary — promoted from
+     * `assert()` (shared-063 / FUZZ-007), which the production default
+     * `zend.assertions=0`/`-1` compiled away entirely. Every live call
+     * site in the estate already hands over a constant or the default, so
+     * no valid wire behavior moves; a foreign separator is now refused in
+     * every mode instead of only in development.
      *
      * @param string $separator The separator handed to a public entry point.
      *
-     * @throws \AssertionError In development mode only, when the separator
-     *                         is foreign to the two constants.
+     * @throws InvalidArgumentException In every mode, when the separator is
+     *                                  foreign to the two constants.
      */
     private static function assertFrozenSeparator(string $separator): void
     {
-        assert(
-            in_array($separator, [self::SEPARATOR_COLON, self::SEPARATOR_EQUALS], true),
-            'Hmac $separator must be Hmac::SEPARATOR_COLON or Hmac::SEPARATOR_EQUALS (the two frozen envelopes).'
-        );
+        if (!in_array($separator, [self::SEPARATOR_COLON, self::SEPARATOR_EQUALS], true)) {
+            throw new InvalidArgumentException(
+                'Hmac $separator must be Hmac::SEPARATOR_COLON or Hmac::SEPARATOR_EQUALS (the two frozen envelopes).'
+            );
+        }
     }
 
     /**

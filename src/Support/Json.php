@@ -98,12 +98,16 @@ final class Json
      * legitimate payloads, and swallowing it would launder a hostile-deep
      * document into the same `null` as an honest typo.
      *
-     * The two classes are told apart by the extension's STABLE depth message
-     * (`'Maximum stack depth exceeded'`): when `JSON_THROW_ON_ERROR` is in
-     * play, `json_last_error()` is NOT populated (probed on 8.3.6 - it reads
-     * NONE after a thrown decode), so the exception message is the only
-     * carrier. PHP counts the document root in the budget: k bracket levels
-     * need a depth argument of k+1.
+     * The two classes are told apart by the extension's STABLE error code:
+     * a thrown `JsonException` carries the `JSON_*` error constant in
+     * `getCode()` (depth exhaustion is `JSON_ERROR_DEPTH` - probe-verified
+     * on 8.3), so the classification never rides the human-readable
+     * wording, which PHP is free to rephrase (shared-009 / PHP-004).
+     * `json_last_error()` is NOT populated when `JSON_THROW_ON_ERROR` is in
+     * play (probed on 8.3.6 - it reads NONE after a thrown decode), which
+     * is why the code travels on the exception itself. PHP counts the
+     * document root in the budget: k bracket levels need a depth argument
+     * of k+1.
      *
      * A depth below 1 is REJECTED rather than mapped to PHP's "unlimited"
      * quirk - an inbound guard with no ceiling is not a guard.
@@ -125,7 +129,10 @@ final class Json
             // unobservable - it only matches the bounded parameter signature.
             return json_decode($json, true, min($depth, 2147483647), JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
-            if ($e->getMessage() === 'Maximum stack depth exceeded') {
+            // shared-009 (PHP-004): classify on the engine-frozen error
+            // code, not the message wording - the code is a contract, the
+            // text is prose.
+            if ($e->getCode() === JSON_ERROR_DEPTH) {
                 throw $e;
             }
 

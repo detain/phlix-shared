@@ -11,15 +11,12 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Security;
 
-use function base64_encode;
 use function bin2hex;
 use function hash;
 use function hash_equals;
 use function preg_match;
 use function random_bytes;
-use function rtrim;
 use function strlen;
-use function strtr;
 
 /**
  * PKCE (RFC 7636) — **S256 only**.
@@ -180,6 +177,11 @@ final class Pkce
      * Derive the S256 challenge for a verifier:
      * `BASE64URL(SHA256(ASCII(code_verifier)))`, unpadded.
      *
+     * The base64url leg delegates to the package's own {@see Base64Url}
+     * kernel (shared-068 / PHP-008) — byte-identical to the inline
+     * `rtrim(strtr(base64_encode(...), '+/', '-_'), '=')` this method
+     * carried, so every historical challenge stays verifiable.
+     *
      * @param string $verifier The `code_verifier`.
      *
      * @return string The 43-character base64url challenge.
@@ -188,7 +190,7 @@ final class Pkce
     {
         $digest = hash('sha256', $verifier, true);
 
-        return rtrim(strtr(base64_encode($digest), '+/', '-_'), '=');
+        return Base64Url::encode($digest);
     }
 
     /**

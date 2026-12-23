@@ -55,6 +55,17 @@ final class SecretRedactor
     private const MASK = '***';
 
     /**
+     * Fail-closed stand-in for text a pattern arm could not process. A PCRE
+     * engine limit (backtrack/recursion) tripped by adversarial input makes
+     * `preg_replace_callback()` return `null`, and the old `(string)` cast
+     * laundered that engine failure into `''` — the line silently vanished
+     * from the log instead of surfacing (shared-066 / FUZZ-012). The marker
+     * keeps the line's PRESENCE visible and leaks nothing: when an arm
+     * cannot run, nothing on the line is trusted to have been masked.
+     */
+    private const TRUNCATION_MARKER = '***[truncated]***';
+
+    /**
      * Query-string values whose key names a credential (value stops at the
      * next `&` or `#`; an EMPTY value is not a secret and stays untouched).
      */
@@ -128,24 +139,36 @@ final class SecretRedactor
      * base routes its 404/3xx messages through this arm precisely because a
      * caller-supplied `$path` can carry an `?apikey=`-shaped secret.
      *
+     * Engine failure is fail-closed (shared-066 / FUZZ-012): a pattern arm
+     * tripping a PCRE limit returns `null`, and the whole line collapses to
+     * {@see self::TRUNCATION_MARKER} rather than laundering into `''`.
+     *
      * @param string $uri The URI or path potentially carrying secrets.
      * @param string ...$secrets Known secret strings to erase as well.
-     * @return string The redacted URI.
+     * @return string The redacted URI, or {@see self::TRUNCATION_MARKER}
+     *                when a pattern arm hit a PCRE engine limit.
      *
      * @since S-shared-10 (phlix-shared-010)
      */
     public static function redactUri(string $uri, string ...$secrets): string
     {
-        $masked = (string) preg_replace_callback(
+        $masked = preg_replace_callback(
             self::QUERY_SECRET_PATTERN,
             static fn(array $m): string => $m[4] === '' ? $m[0] : $m[1] . $m[2] . $m[3] . self::MASK,
             $uri
         );
-        $masked = (string) preg_replace_callback(
+        if ($masked === null) {
+            return self::TRUNCATION_MARKER;
+        }
+
+        $masked = preg_replace_callback(
             self::USERINFO_PATTERN,
             static fn(array $m): string => $m[1] . self::MASK . $m[2],
             $masked
         );
+        if ($masked === null) {
+            return self::TRUNCATION_MARKER;
+        }
 
         return self::redact($masked, ...$secrets);
     }
@@ -163,15 +186,20 @@ final class SecretRedactor
      * the pattern arm's reach by that choice — they are exactly what the
      * variadic `$secrets` kernel pass exists for.
      *
+     * Engine failure is fail-closed (shared-066 / FUZZ-012): the arm
+     * tripping a PCRE limit returns `null`, and the whole line collapses to
+     * {@see self::TRUNCATION_MARKER} rather than laundering into `''`.
+     *
      * @param string $message The message potentially carrying scheme-shaped credentials.
      * @param string ...$secrets Known secret strings to erase as well.
-     * @return string The redacted message.
+     * @return string The redacted message, or {@see self::TRUNCATION_MARKER}
+     *                when the pattern arm hit a PCRE engine limit.
      *
      * @since S-shared-10 (phlix-shared-010)
      */
     public static function redactBearer(string $message, string ...$secrets): string
     {
-        $masked = (string) preg_replace_callback(
+        $masked = preg_replace_callback(
             self::BEARER_PATTERN,
             static function (array $m): string {
                 if (preg_match(self::BEARER_ENTROPY, $m[3]) !== 1) {
@@ -182,6 +210,9 @@ final class SecretRedactor
             },
             $message
         );
+        if ($masked === null) {
+            return self::TRUNCATION_MARKER;
+        }
 
         return self::redact($masked, ...$secrets);
     }

@@ -308,4 +308,59 @@ class SecretRedactorTest extends TestCase
             SecretRedactor::redactBearer('key1 alpha1 key2 bravo1 plain kept', 'alpha1', 'bravo1')
         );
     }
+
+    /**
+     * shared-066 (FUZZ-012): a PCRE engine limit must never launder the
+     * line into `''` via the old `(string)` cast. With `pcre.backtrack_limit`
+     * forced to 1 the userinfo arm cannot run, and the whole line collapses
+     * to the truncation marker — fail-closed, presence preserved, nothing
+     * trusted as masked. Restored in `finally` so the pin cannot poison the
+     * suite.
+     */
+    public function testRedactUriCollapsesToTruncationMarkerWhenPcreTrips(): void
+    {
+        $line = 'http://u:' . str_repeat('a', 2000) . '@host/x';
+        $previous = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $this->assertSame('***[truncated]***', SecretRedactor::redactUri($line));
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $previous);
+        }
+    }
+
+    /**
+     * shared-066 (FUZZ-012) on the bearer arm: same fail-closed contract —
+     * a tripped PCRE limit surfaces the truncation marker, not `''`.
+     */
+    public function testRedactBearerCollapsesToTruncationMarkerWhenPcreTrips(): void
+    {
+        $line = 'Bearer' . str_repeat(' ', 3000) . 'x';
+        $previous = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $this->assertSame('***[truncated]***', SecretRedactor::redactBearer($line));
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $previous);
+        }
+    }
+
+    /**
+     * Control for the two pins above: outside the forced-failure window the
+     * same arms behave exactly as always — the marker is the ONLY change to
+     * observable output, and it appears only when an arm cannot run.
+     */
+    public function testArmsStillRedactNormallyOutsideTheFailureWindow(): void
+    {
+        $this->assertSame(
+            'http://u:***@host/x',
+            SecretRedactor::redactUri('http://u:' . str_repeat('a', 2000) . '@host/x')
+        );
+        $this->assertSame(
+            'Bearer *** x',
+            SecretRedactor::redactBearer('Bearer abc123.def x')
+        );
+    }
 }

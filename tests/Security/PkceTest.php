@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Tests\Security;
 
+use Phlix\Shared\Security\Base64Url;
 use Phlix\Shared\Security\Pkce;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -86,6 +87,17 @@ final class PkceTest extends TestCase
         self::assertStringNotContainsString('/', $challenge, '/ must be translated to _');
         self::assertSame(rtrim(strtr($plain, '+/', '-_'), '='), $challenge);
         self::assertSame(43, strlen($challenge));
+    }
+
+    public function testChallengeForRidesTheBase64UrlKernelByteIdentically(): void
+    {
+        // shared-068 (PHP-008): the base64url leg delegates to the package's
+        // own Base64Url kernel; the emitted challenge must equal
+        // Base64Url::encode(digest) to the byte, so every historical
+        // challenge stays verifiable across the switch.
+        $digest = hash('sha256', self::VERIFIER, true);
+
+        self::assertSame(Base64Url::encode($digest), Pkce::challengeFor(self::VERIFIER));
     }
 
     public function testVerifyAcceptsTheMatchingVerifierAndRefusesADifferentOne(): void

@@ -111,6 +111,22 @@ final class JsonTest extends TestCase
         Json::decodeInbound($deep);
     }
 
+    public function test_decode_inbound_depth_throw_carries_the_stable_error_code(): void
+    {
+        // shared-009 (PHP-004): the classification law reads the engine's
+        // error CODE, not the message wording — so the pin is on getCode()
+        // surviving as JSON_ERROR_DEPTH, which is what the rethrow branch
+        // discriminates on.
+        $deep = str_repeat('[', 600) . str_repeat(']', 600);
+
+        try {
+            Json::decodeInbound($deep);
+            self::fail('expected the depth class to be rethrown');
+        } catch (JsonException $e) {
+            self::assertSame(JSON_ERROR_DEPTH, $e->getCode());
+        }
+    }
+
     public function test_decode_inbound_honors_a_stricter_per_site_depth(): void
     {
         // The F-14 law: the const is only the DEFAULT; a call site that owes

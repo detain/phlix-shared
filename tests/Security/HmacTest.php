@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Tests\Security;
 
-use AssertionError;
+use InvalidArgumentException;
 use Phlix\Shared\Security\Hmac;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -298,17 +298,15 @@ final class HmacTest extends TestCase
     }
 
     /**
-     * phlix-shared-039 (S-shared-33): the guard is an `assert()`, so it is
-     * compiled in (`zend.assertions=1`, dev) or out (`0`/`-1`, the
-     * production default) per running mode — this test pins whichever arm
-     * the current mode documents, so it is green under either. Dev mode:
-     * a foreign separator trips every public boundary (the deprecated alias
-     * through its delegation). Compiled-out mode: the tolerated pre-guard
-     * wire behavior is pinned byte-for-byte — that silence is itself BC.
+     * phlix-shared-039 (S-shared-33) / shared-063 (FUZZ-007): the guard is a
+     * true throw, so a foreign separator is refused at every public boundary
+     * (the deprecated alias through its delegation) in EVERY
+     * `zend.assertions` mode — the pin no longer branches on the running
+     * mode, because the old `assert()` form vanished under the production
+     * default (`0`/`-1`) and that silence is no longer tolerated terrain.
      */
-    public function testSeparatorAssertTripsOnlyWhereAssertionsAreCompiled(): void
+    public function testForeignSeparatorThrowsAtEveryPublicBoundary(): void
     {
-        $assertionsLive = ini_get('zend.assertions') === '1';
         $colonSignature = Hmac::compute('payload', 'secret');
 
         $boundaries = [
@@ -326,23 +324,11 @@ final class HmacTest extends TestCase
         foreach ($boundaries as $entryPoint => $call) {
             try {
                 $call();
-                $tripped = false;
-            } catch (AssertionError) {
-                $tripped = true;
+                $this->fail(sprintf('%s must refuse a foreign separator.', $entryPoint));
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('SEPARATOR_COLON', $e->getMessage());
+                $this->assertStringContainsString('SEPARATOR_EQUALS', $e->getMessage());
             }
-
-            $this->assertSame(
-                $assertionsLive,
-                $tripped,
-                sprintf('%s must trip the separator guard exactly when assertions are compiled in.', $entryPoint)
-            );
-        }
-
-        if (!$assertionsLive) {
-            $this->assertSame(
-                'sha256#' . hash_hmac('sha256', 'payload', 'secret'),
-                Hmac::compute('payload', 'secret', self::FOREIGN_SEPARATOR)
-            );
         }
     }
 }
