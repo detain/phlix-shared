@@ -45,6 +45,7 @@ use function rtrim;
  * it can diff host corpora); the ledger rehearsal against real MySQL stays
  * a consumer-side pre-delegation gate, not this kernel's proof burden.
  *
+ * @package Phlix\Shared\Database
  * @since 0.57.0
  */
 final class MigrationChecksum

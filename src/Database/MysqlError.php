@@ -51,6 +51,7 @@ namespace Phlix\Shared\Database;
  * single copy: consumer adoption (v0.57 S1/S2 waves) retires both twins in
  * one step.
  *
+ * @package Phlix\Shared\Database
  * @since 0.57.0
  */
 final class MysqlError

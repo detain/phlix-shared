@@ -46,6 +46,7 @@ use InvalidArgumentException;
  * deliberately absent here; the shared test pins that negative law.
  * Values < 1 second are refused fail-fast at construction.
  *
+ * @package Phlix\Shared\Relay
  * @since 0.57.0
  */
 final class LivenessWindows

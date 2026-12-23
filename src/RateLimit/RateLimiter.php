@@ -75,6 +75,7 @@ use Closure;
  * no coroutine yield points, so concurrent coroutines cannot interleave
  * mid-update.
  *
+ * @package Phlix\Shared\RateLimit
  * @since 0.57.0
  */
 final class RateLimiter implements RateLimiterInterface

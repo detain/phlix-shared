@@ -43,6 +43,7 @@ namespace Phlix\Shared\Database;
  * UUID reproducibility, and jitter/retry randomness keeps drawing from
  * `mt_rand()` at its own call sites.
  *
+ * @package Phlix\Shared\Database
  * @since 0.57.0
  */
 final readonly class Uuid

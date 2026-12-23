@@ -69,6 +69,7 @@ namespace Phlix\Shared\Database;
  * changing a single semantic. This is why the `null` arm matters at sites
  * where the driver's own contract says `null` is impossible.
  *
+ * @package Phlix\Shared\Database
  * @since 0.57.0
  */
 final class WriteResult

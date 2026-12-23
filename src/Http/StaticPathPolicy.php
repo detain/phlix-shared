@@ -46,6 +46,7 @@ namespace Phlix\Shared\Http;
  * method); one deny VOCABULARY is held today by coordination, not by this
  * class. Migration to this kernel is the pending consumer wave.
  *
+ * @package Phlix\Shared\Http
  * @since 0.57.0
  */
 final class StaticPathPolicy

@@ -74,6 +74,7 @@ namespace Phlix\Shared\Database;
  * retired consumer-side against this home — 48 narrowings over 12
  * files (hub 43d651ea + 84557514).
  *
+ * @package Phlix\Shared\Database
  * @since 0.59.0 (wave 5a lineage)
  */
 final class RowMap

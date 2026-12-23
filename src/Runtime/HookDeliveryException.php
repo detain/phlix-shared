@@ -27,6 +27,7 @@ namespace Phlix\Shared\Runtime;
  * scored as a pass — the same "gate that proves nothing" defect class S146
  * removed from the CI jobs.
  *
+ * @package Phlix\Shared\Runtime
  * @since 0.57.0
  */
 final class HookDeliveryException extends \RuntimeException

@@ -68,6 +68,7 @@ namespace Phlix\Shared\Http;
  *
  * @see \Phlix\Shared\Http\ErrorEnvelope for the emit-side twin.
  *
+ * @package Phlix\Shared\Http
  * @since 0.60.0
  */
 final class Envelope

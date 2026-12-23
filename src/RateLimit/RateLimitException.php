@@ -27,6 +27,7 @@ use function time;
  * it did not have, and no existing consumer wire shape changes: the 429
  * envelope copy is identical on both hosts today.
  *
+ * @package Phlix\Shared\RateLimit
  * @since 0.57.0
  */
 final class RateLimitException extends RuntimeException

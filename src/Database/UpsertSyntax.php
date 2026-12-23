@@ -37,6 +37,7 @@ namespace Phlix\Shared\Database;
  * `Phlix\Hub\Common\Database\UpsertSyntax` a delegator and the server's
  * connect() path GAINS the one `detect()` invocation it currently lacks.
  *
+ * @package Phlix\Shared\Database
  * @since 0.57.0
  */
 final class UpsertSyntax

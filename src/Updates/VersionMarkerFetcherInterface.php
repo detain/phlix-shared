@@ -29,6 +29,7 @@ namespace Phlix\Shared\Updates;
  * (the S170 defect class). This contract has no such fork: there is one code
  * path, and the suite drives it.
  *
+ * @package Phlix\Shared\Updates
  * @since 0.57.0
  */
 interface VersionMarkerFetcherInterface

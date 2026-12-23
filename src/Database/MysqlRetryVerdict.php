@@ -42,6 +42,7 @@ namespace Phlix\Shared\Database;
  *
  * @see MysqlRetryPolicy
  *
+ * @package Phlix\Shared\Database
  * @since 0.58.0
  */
 enum MysqlRetryVerdict

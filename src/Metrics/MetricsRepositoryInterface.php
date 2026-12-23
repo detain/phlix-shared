@@ -23,6 +23,7 @@ namespace Phlix\Shared\Metrics;
  * row shapes are the wire contract the admin metrics panels of both hosts
  * render.
  *
+ * @package Phlix\Shared\Metrics
  * @since 0.57.0
  */
 interface MetricsRepositoryInterface

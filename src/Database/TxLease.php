@@ -51,6 +51,7 @@ use Throwable;
  * @see MysqlTxLockState
  * @see TxEnd
  *
+ * @package Phlix\Shared\Database
  * @since 0.58.0
  */
 final class TxLease

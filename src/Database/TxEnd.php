@@ -32,6 +32,7 @@ namespace Phlix\Shared\Database;
  *
  * @see MysqlTxLockState
  *
+ * @package Phlix\Shared\Database
  * @since 0.58.0
  */
 enum TxEnd

@@ -25,6 +25,7 @@ namespace Phlix\Shared\RateLimit;
  * object. Concrete DB-backed profiles (the repos' DbRateLimiter /
  * RateLimitProfiles) stay per-repo: they are storage wiring, not contract.
  *
+ * @package Phlix\Shared\RateLimit
  * @since 0.57.0
  */
 interface RateLimiterInterface

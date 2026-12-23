@@ -55,6 +55,7 @@ namespace Phlix\Shared\Auth;
  * fixed precomputed burn hash beats the hub's lazily-minted random dummy —
  * deterministic burn, no password_hash() CPU spike inside a request path).
  *
+ * @package Phlix\Shared\Auth
  * @since 0.56.0
  */
 final class PasswordHasher

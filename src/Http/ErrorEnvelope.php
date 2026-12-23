@@ -61,6 +61,7 @@ namespace Phlix\Shared\Http;
  *
  * @see \Phlix\Shared\RateLimit\RateLimitException for the trip this envelope answers.
  *
+ * @package Phlix\Shared\Http
  * @since 0.57.0
  */
 final class ErrorEnvelope

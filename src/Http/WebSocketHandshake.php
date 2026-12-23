@@ -54,6 +54,7 @@ namespace Phlix\Shared\Http;
  * migration target of a pending consumer wave, not the shipped enforcement
  * point.
  *
+ * @package Phlix\Shared\Http
  * @since 0.57.0
  */
 final class WebSocketHandshake

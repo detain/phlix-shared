@@ -71,6 +71,7 @@ namespace Phlix\Shared\Http;
  * estate. Migration to this class is the pending consumer wave — the SV-4.15
  * defense ships today via the per-repo twins, not via this file.
  *
+ * @package Phlix\Shared\Http
  * @since 0.57.0
  */
 final class TrustedProxyResolver

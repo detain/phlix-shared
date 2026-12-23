@@ -60,6 +60,7 @@ use JsonException;
  * catch (or accepted loud-fail) is the consumer repo's own step, never a
  * codec concession.
  *
+ * @package Phlix\Shared\Settings
  * @since 0.57.0
  */
 final class SettingsCodec

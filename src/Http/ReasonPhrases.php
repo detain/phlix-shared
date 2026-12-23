@@ -42,6 +42,7 @@ namespace Phlix\Shared\Http;
  * migration to this kernel IS that disclosed fix, and it is PENDING: the fix
  * is not shipped anywhere until a host swaps its copy for these statics.
  *
+ * @package Phlix\Shared\Http
  * @since 0.57.0
  */
 final class ReasonPhrases
