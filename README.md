@@ -183,6 +183,23 @@ admin SPA under `schemas/` (resolve their absolute paths via the dedicated
 `webhookEvents()`, `mediaItem()`, `libraryQuery()`, `manifest()` — with
 `SchemaPaths::dir()` reserved for the directory itself):
 
+> **Naming asymmetry (shared-090).** Five of the six files carry the
+> `.schema.json` suffix; `webhook-events.json` does not, because it is a data
+> catalog and not a JSON Schema. The rename to `webhook-events.schema.json` is
+> **scheduled at the next minor** — it has not been performed yet because the
+> filename is hardcoded in `SchemaPaths::webhookEvents()` and pinned by this
+> package's `tests/Schema/SchemaPathsTest.php` and by phlix-server's
+> `WebhookEventVocabularyTest`, so the move must land as one coordinated change
+> with those pins rather than as a docs edit. No path moves in this step; all
+> consumer path strings are untouched.
+>
+> **Self-test surface (shared-090).** Three accessors — `mediaItem()`,
+> `libraryQuery()` and `manifest()` — have no production consumer anywhere in
+> the estate; their only call sites are this package's own `tests/Schema/`.
+> They are kept deliberately so the accessor family covers every shipped file
+> (the family pin in `SchemaPathsTest` refuses a shipped file without one), and
+> each is marked in its docblock.
+
 - `schemas/manifest.schema.json` — JSON Schema (draft 2020-12) for plugin manifests,
   loaded at runtime by `phlix-server`'s `Phlix\Plugins\Manifest\ManifestSchema` validator (0.6.0+).
   Per-setting `label` and `description` are permitted, and `integer`/`boolean` are accepted as

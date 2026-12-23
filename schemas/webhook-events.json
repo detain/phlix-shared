@@ -1,7 +1,7 @@
 {
     "$id": "https://phlix.tv/schemas/webhook-events.json",
     "title": "Phlix webhook event catalog",
-    "description": "Canonical list of webhook event types a webhook subscription may select (consumed by the admin SPA webhook picker and future server-side events[] validation). DISTINCT from the plugin PSR-14 events in Phlix\\Shared\\Plugin\\EventNameMap (those are 'phlix.*' aliases for in-process plugin subscriptions). NOTE: these event types are the supported/styled vocabulary; actual emission of most of them is an unfinished backend gap to be wired in a later phase.",
+    "description": "Canonical list of webhook event types a webhook subscription may select (consumed by the admin SPA webhook picker and future server-side events[] validation). DISTINCT from the plugin PSR-14 events in Phlix\\Shared\\Plugin\\EventNameMap (those are 'phlix.*' aliases for in-process plugin subscriptions). NOTE: these event types are the supported/styled vocabulary; actual emission of most of them is an unfinished backend gap to be wired in a later phase. NAMING ASYMMETRY (finding shared-090): this is the only file shipped under schemas/ without the .schema infix its five siblings carry, because it is a data catalog and not a JSON Schema — it deliberately declares no $schema keyword. The rename to webhook-events.schema.json is SCHEDULED AT THE NEXT MINOR, not performed here: the path string is hardcoded in SchemaPaths::webhookEvents() and pinned by this package's tests/Schema/SchemaPathsTest.php and by phlix-server's vocabulary mirror test, so the move must land as one coordinated change with them rather than as a docs edit.",
     "events": [
         {
             "type": "playback.started",
