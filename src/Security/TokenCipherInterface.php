@@ -36,6 +36,35 @@ namespace Phlix\Shared\Security;
  * Implementations MUST round-trip: `decrypt(encrypt($plain)) === $plain` for
  * any UTF-8 token string.
  *
+ * DIVERGENT CONSUMER — phlix-plugin-trakt (finding shared-030). The trakt
+ * plugin still carries its OWN seam under the same name,
+ * `Phlix\Plugins\Scrobbler\Trakt\TokenCipher`
+ * (`phlix-plugin-trakt/src/TokenCipher.php:66`), and its
+ * `decrypt(string $cipher): string` is NON-nullable: a value that IS
+ * recognised as that cipher's own envelope but cannot be opened is reported
+ * by throwing `TokenDecryptionFailedException` (their M-TRAKT-20 law),
+ * where this contract reports the same failure by returning null. The
+ * plugin pins `detain/phlix-shared ^0.60.0` yet never imports this
+ * namespace, and its `SodiumTokenCipher` implements only its own interface
+ * (`phlix-plugin-trakt/src/SodiumTokenCipher.php:43`), so it is not an
+ * instance of this type and is NOT a drop-in for it.
+ *
+ * The incompatibility is one-directional. PHP return covariance lets a
+ * trakt-shaped cipher declare `: string` where this contract permits
+ * `?string`, but a cipher that honours the null law here can never
+ * implement trakt's `: string` — and even the legal direction is wrong in
+ * behavior, because a host typed against this interface branches on null
+ * for "credential invalid" (see {@see TokenCipherInterface::decrypt()})
+ * while a trakt cipher throws through that branch instead. Any server/hub
+ * site that type-hints this interface therefore cannot accept trakt's
+ * cipher without an adapter.
+ *
+ * Aligning trakt — adopting this contract, or renaming their seam so one
+ * name stops meaning two laws — is filed as a phlix-plugin-trakt ticket on
+ * the owner's reel, not a shared-side change. This header records the
+ * divergence so a reader meets it here rather than as a fatal TypeError at
+ * a substitution site.
+ *
  * @package Phlix\Shared\Security
  * @since   0.60.0
  */
