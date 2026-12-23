@@ -84,7 +84,7 @@
         "cs-tests": "phpcs --standard=phpcs-tests.xml",
         "psalm": "psalm --no-progress",
         "check": [
-            "@composer validate --strict --no-check-publish",
+            "@composer validate --strict",
             "@cs",
             "@cs-tests",
             "@stan",

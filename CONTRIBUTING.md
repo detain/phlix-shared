@@ -21,7 +21,13 @@ the charter below, "Verify before committing" → the eight commands,
   and PSR-4 autoload (`Phlix\Shared\` → `src/`,
   `Phlix\Shared\Tests\` → `tests/`).
 - **Static-analysis bar:** PHPStan level 9 and Psalm errorLevel 1, both
-  green. No baselines — if a tool emits warnings, fix the code.
+  green. No baselines — if a tool emits warnings, fix the code. The two
+  tools do not cover the same corpus, and that asymmetry is deliberate and
+  stated (shared-079 / DX-005): PHPStan takes `src/` **and** `tests/` (the
+  `paths` list in `phpstan.neon.dist`), Psalm takes `src/` only
+  (`projectFiles` in `psalm.xml`). `tests/` answers to PHPStan plus the
+  documented `phpcs-tests.xml` idiom ruleset, not to Psalm; widening the
+  Psalm scope is a plan-step decision.
 - **Zero Workerman dependency**, and the runtime dependency surface is
   exactly the four PSR packages `composer.json` requires; adding anything
   else needs explicit sign-off in a plan step.
@@ -81,9 +87,14 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same
 gates: the phpunit/phpstan/phpcs/psalm legs execute on PHP 8.3 and 8.4,
 while the Composer Validation and Security Audit jobs are 8.3-only on
 purpose (version-independent lock corpora). Enforcement is error-level,
-with three known leniencies: the psalm leg adds `--show-info=false`,
-`composer validate` adds `--no-check-publish`, and the `tests/` phpcs gate
-sets `ignore_warnings_on_exit` in [`phpcs-tests.xml`](phpcs-tests.xml).
+with two known leniencies: the psalm leg adds `--show-info=false`, and the
+`tests/` phpcs gate sets `ignore_warnings_on_exit` in
+[`phpcs-tests.xml`](phpcs-tests.xml). `composer validate --strict` is no
+longer one of them — CI used to add `--no-check-publish` because the
+package's publish metadata was incomplete (shared-095); the metadata landed,
+so CI, `composer check`, `AGENTS.md`, `README.md` and this file all name the
+same bare command, and following the runbook literally cannot drift from
+what CI runs.
 
 ⚠ **Never audit with a development-dependency exclusion.** `composer audit
 --no-dev` once hid a HIGH OS-command-injection CVE in a `require-dev`
@@ -104,7 +115,14 @@ install example (below 1.0 the caret does not admit the next minor, so a
 stale install line silently pins adopters to the old release).
 [`tests/VersionTest.php`](tests/VersionTest.php) machine-pins the
 CHANGELOG-heading and README-stamp halves of that lockstep (the git tag
-moves with the release ritual itself).
+moves with the release ritual itself). The ritual's **commands**, in order,
+are in [`README.md`](README.md) "Releases (the tag ritual)" — fold the
+`[Unreleased]` bucket into a `## [X.Y.Z]` heading, bump `Version::VERSION`,
+restamp the README, `composer check`, commit, `git tag -a vX.Y.Z`, push the
+commit and the tag. A cut that moved test lines rotates the `phpcs-tests.xml`
+self-pin in the same commit;
+[`tests/Docs/PhpcsTestsSelfPinTest.php`](tests/Docs/PhpcsTestsSelfPinTest.php)
+reddens otherwise.
 
 ## CHANGELOG entries
 

@@ -74,7 +74,7 @@ kept deliberately: those tests are what stop this prose from drifting.
 | **pin**, **lock** | A test that fails when a stated fact stops being true ("pinned at 0", "the family pin refuses…"). |
 | **wave** | A scheduled batch of consumer migrations across repos — the S1/S2 adoption waves, the v0.57 consolidation wave. |
 | **honest `null`** | A degrade path that returns a value saying "no" (with a throttled warning) instead of throwing or faking success; the house posture inside a resident worker. |
-| **lockstep** | Version facts move together: `Version::VERSION` = git tag = `CHANGELOG.md` heading = the README stamps below; see AGENTS.md "Versioning". |
+| **lockstep** | Version facts move together: `Version::VERSION` = git tag = `CHANGELOG.md` heading = the README stamps below; see AGENTS.md "Versioning", and "Releases (the tag ritual)" for the commands that move them. |
 
 The practical first-read path skips the census: Requirements → Installation →
 Package layout → Consumer examples. `Status` and `Adoption disposition` are
@@ -400,7 +400,8 @@ this runbook is those steps written down before you hit them:
    runbook lists the schema-relevant gates; the complete eight-command list is
    in AGENTS.md "Verify before committing". Release is lockstep:
    `Version::VERSION` = CHANGELOG heading = annotated git tag
-   (AGENTS.md "Versioning"); consumers then bump their `^0.x` pin.
+   (AGENTS.md "Versioning"; the commands, in order, are "Releases (the tag
+   ritual)" below); consumers then bump their `^0.x` pin.
 
 ## Requirements
 
@@ -733,14 +734,29 @@ CI runs the gates above — the same list as the "Verify before committing" ritu
 [`AGENTS.md`](AGENTS.md) — at the error level: a failing
 phpunit/phpstan/phpcs/psalm/audit run reddens the build. That enforcement is
 error-level, not literal, and the known leniencies are: the psalm leg runs
-with `--show-info=false` (info-level findings do not redden CI),
-`composer validate` runs with `--no-check-publish` (publish-metadata-only
-failures do not either), and the `tests/` phpcs gate counts its known
-LineLength warnings but exits on errors only (`ignore_warnings_on_exit` in
-[`phpcs-tests.xml`](phpcs-tests.xml)). Beyond those gates the convention
+with `--show-info=false` (info-level findings do not redden CI), and the
+`tests/` phpcs gate counts its known LineLength warnings but exits on errors
+only (`ignore_warnings_on_exit` in
+[`phpcs-tests.xml`](phpcs-tests.xml)). `composer validate --strict` is no
+longer one of them: the publish-metadata gap that forced CI's
+`--no-check-publish` closed with the metadata batch, so CI, `composer check`,
+AGENTS.md, this README and [`CONTRIBUTING.md`](CONTRIBUTING.md) all name the
+same bare command — following the runbook literally cannot drift from what CI
+runs. Beyond those gates the convention
 prose in this README and in [`AGENTS.md`](AGENTS.md) is upheld by review,
 not machine-checked line by line. The `composer` scripts `test`, `stan`,
-`cs`, `cs-tests` and `psalm` alias the vendor-binary lines.
+`cs`, `cs-tests` and `psalm` alias the vendor-binary lines, and `check` runs
+the whole CI sequence in CI job order.
+
+**Static-analysis scope asymmetry (stated, not drift).** The two analysers do
+not cover the same corpus: PHPStan level 9 takes `src/` **and** `tests/` (the
+`paths` list in
+[`phpstan.neon.dist`](phpstan.neon.dist)), while Psalm errorLevel 1 takes
+`src/` only ([`psalm.xml`](psalm.xml) `projectFiles`). The bar sentence
+"PHPStan level 9 and Psalm errorLevel 1, both green" is therefore about each
+tool's declared scope: `tests/` answers to PHPStan plus the documented
+idiom ruleset of the `tests/` phpcs gate, not to Psalm. Widening the Psalm
+scope to `tests/` is a plan-step decision, not an oversight to fix silently.
 
 The default `phpunit` run excludes the opt-in `network` group — the
 helpLinks liveness probes, which make real HTTP requests — so the suite
@@ -760,6 +776,54 @@ packages it examined so a truncated audit cannot pass as a clean one. See
 
 The `phpunit` job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) uploads
 `./coverage.xml` to both Codecov and Codacy.
+
+## Releases (the tag ritual)
+
+The lockstep this repo ships is four-way — `Phlix\Shared\Version::VERSION` =
+the `## [X.Y.Z]` heading in `CHANGELOG.md` = the annotated git tag = the
+README stamps — and AGENTS.md "Versioning" states the law. What it never
+stated were the commands (shared-079 / DX-007: the ritual lived in tribal
+memory). They are these, in this order, at the tip of `master`:
+
+```bash
+# 0. Everything below is one commit. Fold the `## [Unreleased]` bucket
+#    verbatim into a new `## [X.Y.Z] - YYYY-MM-DD` heading (AGENTS.md
+#    "CHANGELOG entry style (forward-only)": released sections are never
+#    rewritten), bump `src/Version.php`, and restamp THIS file — the
+#    `**vX.Y.Z**` status line and the `composer require
+#    detain/phlix-shared:^X.Y` example (below 1.0 the caret does not admit
+#    the next minor, so a stale install line silently pins adopters to the
+#    old release). If the cut moved test lines, rotate the phpcs-tests.xml
+#    self-pin in the same commit; `tests/Docs/PhpcsTestsSelfPinTest.php`
+#    reddens otherwise.
+
+# 1. Prove the bar at the exact bytes being released.
+composer check          # the full CI sequence in CI job order
+
+# 2. Commit, then tag the commit — annotated, never lightweight. Every cut
+#    since v0.45.0 is annotated (`git for-each-ref refs/tags` reports
+#    objecttype `tag`); the 19 lightweight tags at or below v0.44.0 are
+#    pre-ritual history the guards record, not repair. The message's first
+#    line is the cut headline.
+git commit -m "chore(release): X.Y.Z"
+git tag -a "vX.Y.Z" -m "vX.Y.Z — <cut headline>"
+
+# 3. Push the commit and the tag; the tag is the release, so it is not
+#    optional and it is never force-pushed.
+git push origin master
+git push origin "vX.Y.Z"
+```
+
+Two machine-pinned legs of that ritual:
+[`tests/VersionTest.php`](tests/VersionTest.php) checks the CHANGELOG-heading
+and README-stamp halves against the working tip, every visible version-shaped
+tag, and the `git tag --points-at HEAD` shape (a tagged cut whose heading is
+not committed yet reddens), and
+[`tests/Docs/ChangelogShapeTest.php`](tests/Docs/ChangelogShapeTest.php)
+holds the `[Unreleased]` bucket's shape and presence. The published face of
+the cut is Packagist (see Installation): a version becomes installable there
+from its pushed tag, so the tag push is part of the ritual rather than an
+afterthought — a commit tagged only locally releases nothing.
 
 ## License
 

@@ -8,6 +8,16 @@
     xmlns="https://getpsalm.org/schema/config"
     xsi:schemaLocation="https://getpsalm.org/schema/config vendor/vimeo/psalm/config.xsd"
 >
+    <!--
+        Scope note (finding shared-079 / S-shared-047): Psalm analyses src/
+        ONLY. PHPStan analyses src/ AND tests/ (see phpstan.neon.dist paths).
+        The asymmetry is deliberate and now stated, not drift: tests/ answers
+        to PHPStan level 9 plus the documented phpcs-tests.xml idiom ruleset,
+        not to Psalm. The package's bar sentence ("PHPStan level 9 and Psalm
+        errorLevel 1, both green") is about each tool's declared scope; the
+        README "Development" section and CONTRIBUTING.md "The charter in one
+        breath" restate it. Widening this scope is a plan-step decision.
+    -->
     <projectFiles>
         <directory name="src"/>
         <ignoreFiles>

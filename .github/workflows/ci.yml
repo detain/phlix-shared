@@ -24,8 +24,16 @@ jobs:
         with:
           php-version: '8.3'
 
+      # Unified strict validation (shared-079/DX-006): this step used to run
+      # `--strict --no-check-publish` because the package's own publish
+      # metadata was incomplete (shared-095) and the bare form failed here
+      # while every runbook told contributors to run it. The metadata landed
+      # (S-shared-033), so CI, `composer check`, AGENTS.md, README.md and
+      # CONTRIBUTING.md now name the same command. Keep them the same: if
+      # publish metadata ever regresses, this job reddens first — which is
+      # the point of a published package validating its publish surface.
       - name: Validate composer.json
-        run: composer validate --strict --no-check-publish
+        run: composer validate --strict
 
   # PHP-version matrix law (M-SHARED-35): composer.json declares `php: ^8.3`
   # (8.4 included) and both consumers run 8.4 CI legs, so the suite and the
