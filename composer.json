@@ -2,7 +2,26 @@
     "name": "detain/phlix-shared",
     "description": "Shared interfaces, DTOs, event names, and protocol types used by both phlix-server and phlix-hub. Composer-installable, PHP 8.3+, zero I/O by charter — bundled I/O is confined to the Arr/ namespace: the blocking CurlArrTransport default (CLI/test posture) and TrashGuidesProvider's own blocking stream fetches (no transport seam there); event-loop consumers should inject an async ArrTransportInterface unless their runtime hooks curl (phlix-hub's S425 position).",
     "type": "library",
+    "keywords": [
+        "phlix",
+        "shared",
+        "interfaces",
+        "dto",
+        "events",
+        "protocol"
+    ],
+    "homepage": "https://github.com/detain/phlix-shared",
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Joe Huss",
+            "email": "detain@interserver.net"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/detain/phlix-shared/issues",
+        "source": "https://github.com/detain/phlix-shared"
+    },
     "require": {
         "php": "^8.3",
         "psr/clock": "^1.0",
@@ -12,6 +31,7 @@
     },
     "require-dev": {
         "ext-curl": "*",
+        "ext-openssl": "*",
         "phpunit/phpunit": "^12.5",
         "phpstan/phpstan": "^2.3",
         "squizlabs/php_codesniffer": "^4.0",
@@ -40,6 +60,7 @@
             "/.github",
             "/.gitignore",
             "/.editorconfig",
+            "/.claude",
             "/composer.lock",
             "/AGENTS.md",
             "/CALIBER_LEARNINGS.md",
