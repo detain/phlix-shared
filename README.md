@@ -97,7 +97,11 @@ there to help you choose *which* class to depend on, not to get started.
 - `Phlix\Shared\Subtitle\{SubtitleSourceInterface, SubtitleCandidate, SubtitleFile, Exception\QuotaExceeded}` —
   the subtitle analogue of `MetadataSourceInterface`: `getName()`, `getPriority()`, the
   `searchByPath()`/`searchByHash()`/`searchByImdbId()` fan-out returning `SubtitleCandidate` values, and the
-  quota-consuming `download()` that may throw `QuotaExceeded` (0.42.0+).
+  quota-consuming `download()` that may throw `QuotaExceeded` (0.42.0+). The two host-facing
+  source families stay deliberately separate: metadata is looked up by human query and hydrates
+  title detail, while a subtitle source is keyed off the media file itself (path/hash/external-id
+  fan-out) and spends quota on download, so they share no method shape and the server registers
+  them in two registries.
 - `Phlix\Shared\Hub\{ClaimRequest, ClaimResponse, ServerInfoDto, HeartbeatDto, LibraryRef}`
 - `Phlix\Shared\Relay\{RelayFrameType, RelayWireCodecInterface, RelayFrame, FrameCodec, FrameCodecWireAdapter, SyncPlayDialect}` — channel-mux protocol (0.5.1+);
   `FrameCodec` is the canonical binary frame encoder (encode legs + hello/hello-ack JSON shapes; 0.56.0+);
@@ -128,7 +132,7 @@ there to help you choose *which* class to depend on, not to get started.
   with the `alg`/`typ`-before-signature pin and frozen attack-vector corpus; the sha256
   credential-digest seam (never for user passwords); the CSRF-origin brain kernel (pure
   forwarded/proto/localhost/same-site/verb/sec-fetch guards and `custodyMode`, proven
-  zero server/hub divergence); and Ed25519 PEM/JWK primitives with the kid fingerprint
+  no unratified server/hub divergence); and Ed25519 PEM/JWK primitives with the kid fingerprint
   parameterized per emitting shape. Consumer delegation to these is the S1/S2 adoption waves.
 - `Phlix\Shared\Security\SecretRedactor` — the secret-redaction kernel (0.11.0, promoted
   from `Phlix\Shared\Arr` at S-shared-10). `redact()` replaces exact secret values
@@ -168,7 +172,7 @@ there to help you choose *which* class to depend on, not to get started.
   row-count fold; the portable upsert rewriter (`ON DUPLICATE KEY UPDATE` alias form
   rewritten to `VALUES(col)` on MariaDB/pre-8.0.19); the consolidated MySQL
   driver-code detector (named wire vocabulary, wire-authoritative-over-text parse);
-  and the SV-4.9 migration-ledger checksum kernel — its committed 174-file
+  and the SV-4.9 migration-ledger checksum kernel — its committed consumer-migration
   corpus-equality fixture proves kernel ≡ both repos' normalizers (the consumer
   real-DB ledger rehearsal legs stay per-repo).
 - `Phlix\Shared\Database\{MysqlTxLockState, TxEnd, MysqlRetryPolicy, MysqlRetryVerdict, TxLease}` —
@@ -204,9 +208,10 @@ there to help you choose *which* class to depend on, not to get started.
   exception (`MESSAGE_PREFIX` wire copy, rounded-up minutes `retryAfterMessage()`);
   the hub-only `multiWorkerNotice()` copy-verbatim advisory (emission stays consumer
   glue). `DbRateLimiter`/`RateLimitProfiles` deliberately stay per-repo.
-- `Phlix\Shared\Http\{ErrorEnvelope, ReasonPhrases, StaticPathPolicy, TrustedProxyResolver, WebSocketHandshake}` —
+- `Phlix\Shared\Http\{Envelope, ErrorEnvelope, ReasonPhrases, StaticPathPolicy, TrustedProxyResolver, WebSocketHandshake}` —
   the HTTP kernel family (0.57.0+): the `{error, code}`-plus-additive body law with
-  the 429/503 shape builders; the hub strict-empty reason law with a byte-faithful
+  the 429/503 shape builders and its parse-side twin `Envelope` (the client
+  envelope-classification decision table; 0.60.0+); the hub strict-empty reason law with a byte-faithful
   copy of the vendored Workerman `PHRASES` table; the `php`/`map`/`tpl` static-deny
   vocabulary in the hub's public predicate shape; the SV-4.15 trusted-proxy/XFF
   resolver; and the `Sec-WebSocket-Protocol` string kit (bearer offer/token/echo-line
@@ -335,10 +340,9 @@ admin SPA under `schemas/` (resolve their absolute paths via the dedicated
   start, container build, or route build. The `restart: false` keys resolve through
   `SettingsRepository::getEffective()` at use time and are genuinely live.
 - `schemas/webhook-events.json` — data catalog of the wire-truth webhook event types for the
-  admin SPA webhook picker. Note: this file is currently a subset — the server's
-  `Phlix\Webhooks\WebhookEventCatalog` and the `phlix-ui` picker deliberately lead it today
-  (the `user.*` events the server already emits are not yet named here; widening this catalog
-  is owed in this package). Distinct from the plugin PSR-14 events in `EventNameMap` (0.7.0+).
+  admin SPA webhook picker, including the `user.login`/`user.logout`/`user.created` events the
+  server emits (widened in the v0.60.0 wave). Distinct from the plugin PSR-14 events in
+  `EventNameMap` (0.7.0+).
 - `schemas/library-query.schema.json` — JSON Schema (draft 2020-12) for the query parameters of
   the movie-list browse API (`GET /api/v1/media`); drives `ItemRepository::query()` and the
   admin SPA browse page (0.8.0+). Adds the `libraryId`/`parentId`/`topLevel` scoping parameters
@@ -389,7 +393,7 @@ this runbook is those steps written down before you hit them:
    (see Bundled schemas above); the two-sided drift guard is
    `tests/Schema/HubSettingsSchemaTest.php` (live via a hub checkout or the
    `PHLIX_HUB_REPO` pointer; CI runs the frozen mirror leg).
-7. **Verify + release.** `./vendor/bin/phpunit`, `phpstan analyze`, both phpcs
+7. **Verify + release.** `./vendor/bin/phpunit`, `./vendor/bin/phpstan analyze`, both phpcs
    legs, `./vendor/bin/psalm --no-progress`, `composer validate --strict` and
    `php scripts/security-audit-check.php` — all green in the same commit. This
    runbook lists the schema-relevant gates; the complete eight-command list is
@@ -438,6 +442,11 @@ see [`AGENTS.md`](AGENTS.md) in the git checkout).
 ```bash
 composer require detain/phlix-shared:^0.60
 ```
+
+Below 1.0 the caret does not admit the next minor: `^0.60` accepts every 0.60.x
+patch but not 0.61.0, so this pin must be rotated at each minor release — a
+stale install line silently pins new adopters to the old release. The README
+stamps rotate in lockstep with every cut (see `Versioning`).
 
 ## Package layout
 
@@ -490,6 +499,7 @@ own `src/`); re-derive before restating. Disposition vocabulary:
 
 | Surface | Since | Disposition | Basis |
 | --- | --- | --- | --- |
+| `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; console's private `decode()` carries the characterization until the dependency wave flips it |
 | `Http\ErrorEnvelope` | 0.57.0 | adopt-by-wave | hosts hand-roll the envelope today; swap-in lands its named fixes (see header) |
 | `Http\ReasonPhrases` | 0.57.0 | adopt-by-wave | reason-phrase table currently duplicated as host literals |
 | `Http\StaticPathPolicy` | 0.57.0 | adopt-by-wave | static-path law enforced per host until swap |
@@ -508,7 +518,7 @@ own `src/`); re-derive before restating. Disposition vocabulary:
 | `Database\MysqlRetryVerdict` | 0.58.0 | frozen-for-hosts | companion enum — reached through the adopted `MysqlRetryPolicy` surface |
 | `Auth\FamilyGrace` | 0.56.0 | frozen-for-hosts | no twin; session-family grace math published for host auth audits |
 | `Security\JwtTokenParts` | 0.56.0 | frozen-for-hosts | no twin; segment-split value type consumed by `Jwt` and plugin code |
-| `Support\PayloadAssert` | 0.11.1 | frozen-for-hosts | shared-internal test-support trait (wire-DTO assertion law) |
+| `Support\PayloadAssert` | 0.11.1 | frozen-for-hosts | wire-DTO validation kernel (also used by tests) |
 | `Arr\ArrClientInterface` | 0.4.0 | frozen-for-hosts | no twin import; type contract of the sanctioned Arr family |
 | `Arr\ProwlarrClient` | 0.4.0 | frozen-for-hosts | no twin; published client awaiting a factory arm + consumer |
 | `Arr\BazarrClient` | 0.4.0 | frozen-for-hosts | no twin; published client awaiting a factory arm + consumer |
@@ -677,14 +687,17 @@ SettingsCodec::effective('nocturne', 'midnight');       // 'nocturne'
 SettingsCodec::clampValue(42, 1, 30);                   // 30
 ```
 
-Every statement above runs hermetically against a local install — no
-transport, no database, no network.
+The interface/DTO examples above run hermetically against a local install — no
+transport, no database, no network. The one exception is annotated in place:
+the *arr factory example's `getQualityProfiles()` line performs real HTTP
+through the bundled default transport; the transport-seam example answers
+canned bytes and does run hermetically.
 
 ## Related repositories
 
 - [`detain/phlix-server`](https://github.com/detain/phlix-server) — the Phlix media server (consumes this package).
 - [`detain/phlix-hub`](https://github.com/detain/phlix-hub) — the multi-server hub + reverse-tunnel relay.
-- Usage guides — the developer pages under [`detain/phlix-docs`](https://github.com/detain/phlix-docs/tree/main/docs/dev) (e.g. `shared-schemas.md`, `arr-clients.md`, `relay-protocol.md`).
+- Usage guides — the developer pages under [`detain/phlix-docs`](https://github.com/detain/phlix-docs/tree/master/docs/dev) (e.g. `shared-schemas.md`, `arr-clients.md`, `relay-protocol.md`).
 
 ## Development
 
