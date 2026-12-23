@@ -1,6 +1,6 @@
 {
     "name": "detain/phlix-shared",
-    "description": "Shared interfaces, DTOs, event names, and protocol types used by both phlix-server and phlix-hub. Composer-installable, PHP 8.3+, zero I/O by charter — bundled I/O is confined to the Arr/ namespace: the blocking CurlArrTransport default (CLI/test posture) and TrashGuidesProvider's own blocking stream fetches (no transport seam there); event-loop consumers should inject an async ArrTransportInterface unless their runtime hooks curl (phlix-hub's S425 position).",
+    "description": "Shared interfaces, DTOs, event names, and protocol types used by both phlix-server and phlix-hub. Composer-installable, PHP 8.3+, zero I/O by charter — bundled I/O is confined to two sanctioned exceptions: the Arr/ namespace (the blocking CurlArrTransport default (CLI/test posture) and TrashGuidesProvider's own blocking stream fetches (no transport seam there); event-loop consumers should inject an async ArrTransportInterface unless their runtime hooks curl (phlix-hub's S425 position)) and Security\\SodiumTokenCipher's key-file custody door, which is filesystem-only — fromConfig() reads or first-use derives the host's 0600 key file and degrades to null with a throttled warning on every filesystem outcome.",
     "type": "library",
     "keywords": [
         "phlix",

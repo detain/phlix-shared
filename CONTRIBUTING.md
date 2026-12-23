@@ -8,10 +8,15 @@ the charter below, "Verify before committing" → the eight commands,
 
 ## The charter in one breath
 
-- The package is **pure interfaces and value objects** by charter; the one
-  sanctioned exception is the `src/Arr/` tree (*arr HTTP clients behind a
-  pluggable transport seam). Everything else keeps zero I/O — no
-  filesystem, no network, no DB, no logging side-effects.
+- The package is **pure interfaces and value objects** by charter; the two
+  sanctioned exceptions are the `src/Arr/` tree (*arr HTTP clients behind a
+  pluggable transport seam) and `Security\SodiumTokenCipher`'s key-file
+  custody door: when the host supplies no usable raw key, `fromConfig()`
+  reads — or on first use derives — the host's 0600 key file
+  (filesystem-only, never network; every filesystem outcome degrades to
+  `null` with a throttled warning instead of throwing inside a resident
+  worker). Everything else keeps zero I/O — no filesystem, no network, no
+  DB, no logging side-effects.
 - **PHP 8.3+**, `declare(strict_types=1);` in every PHP file, **PSR-12**,
   and PSR-4 autoload (`Phlix\Shared\` → `src/`,
   `Phlix\Shared\Tests\` → `tests/`).

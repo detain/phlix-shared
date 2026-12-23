@@ -12,10 +12,18 @@ Shared interfaces, DTOs, event names, and protocol types used by both
 [`detain/phlix-server`](https://github.com/detain/phlix-server) (the media server)
 and [`detain/phlix-hub`](https://github.com/detain/phlix-hub) (the multi-server hub).
 Composer-installable, PHP 8.3+, zero I/O by charter — pure interfaces and
-value objects, with one sanctioned exception: bundled I/O is confined to the
-`Arr\*` namespace — the blocking cURL `CurlArrTransport` default of the *arr
-HTTP clients, plus `TrashGuidesProvider`'s own blocking stream fetches and its
-optional `config/trash_guides.php` local read; see [`AGENTS.md`](AGENTS.md) (in the git checkout; it is excluded from the Composer archive).
+value objects, with two sanctioned exceptions, and bundled I/O is confined to
+them alone. **(1) The `Arr\*` namespace:** the blocking cURL
+`CurlArrTransport` default of the *arr HTTP clients, plus
+`TrashGuidesProvider`'s own blocking stream fetches and its optional
+`config/trash_guides.php` local read. **(2) `Security\SodiumTokenCipher`'s
+key-file custody door — filesystem-only, never network:** when the host
+supplies no usable raw key, `fromConfig()` reads (or on first use derives) the
+host's 0600 key file — `is_file`/`mkdir`/`tempnam`/`file_put_contents`/`chmod`/`link`/`unlink`,
+then `file_get_contents`/`fileperms` on the published path — and every
+filesystem outcome degrades to `null` with a throttled warning instead of
+throwing inside a resident worker. Everything else in `src/` does no I/O at
+all; see [`AGENTS.md`](AGENTS.md) (in the git checkout; it is excluded from the Composer archive).
 
 ## Status
 
@@ -386,8 +394,11 @@ types, protocol DTOs, tunnel and HTTP-over-relay envelopes); `Plugin/` and
 `Events/` are the plugin-facing surface (lifecycle, manifest, PSR-14 event
 DTOs whose short manifest event aliases map in `Plugin/EventNameMap`);
 `Metadata/` and `Subtitle/` hold the two plugin source contracts the
-server's registries consume; `Arr/` is the sole sanctioned I/O exception
-(*arr clients behind a pluggable transport seam); `Console/`, `Database/`,
+server's registries consume; the two sanctioned I/O exceptions are `Arr/`
+(*arr clients behind a pluggable transport seam) and
+`Security\SodiumTokenCipher`'s key-file custody door (filesystem-only, never
+network — see the charter sentence at the top of this README); `Console/`,
+`Database/`,
 `Http/`, `Metrics/`, `RateLimit/`, `Runtime/`, `Settings/` and `Updates/`
 carry the v0.57 consolidation wave's shared server/hub kernels (CLI JSON
 envelope, MySQL transaction/retry/upsert state, HTTP wire laws, the

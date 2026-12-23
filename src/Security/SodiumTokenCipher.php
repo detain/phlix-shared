@@ -50,6 +50,19 @@ use RuntimeException;
  * {@see self::fromConfig()} in production code; the constructor is the
  * deterministic test/build seam.
  *
+ * Charter note: that key-file custody door ({@see self::fromKeyFile()} and
+ * {@see self::cipherFromKeyFileContents()}) is one of the package's two
+ * sanctioned exceptions to the zero-I/O charter (the other is the `Arr/`
+ * namespace; see `AGENTS.md`) — and it is filesystem-only, never network:
+ * `is_file`/`mkdir`/`tempnam`/`file_put_contents`/`chmod`/`link`/`unlink`
+ * on the derive leg, `file_get_contents`/`fileperms` on the read leg. The
+ * crypto, logging and token round-trip arms of this class stay pure. Every
+ * filesystem outcome degrades to `null` with a throttled warning rather
+ * than throwing inside a resident worker, and no key material ever reaches
+ * a log line. Unlike the {@see Ed25519Pem} precedent, which left key
+ * custody host-side, this custody door shipped in-package with the v0.60.0
+ * promotion, so the charter names it.
+ *
  * Failure posture (phlix-server findings -013/-043, throttle law shared-058):
  *  - decrypt() returns NULL (never the stored envelope) when a `v1:`-tagged
  *    value fails authentication, so a corrupt or key-rotated row can never

@@ -1,8 +1,9 @@
 # AGENTS.md — detain/phlix-shared
 
 Agent brief for the `phlix-shared` package. This package is **pure
-interfaces and value objects** by charter; the one sanctioned exception is
-the `Arr/` namespace's *arr HTTP clients (see the **Zero I/O** rule below).
+interfaces and value objects** by charter; the two sanctioned exceptions are
+the `Arr/` namespace's *arr HTTP clients and `Security\SodiumTokenCipher`'s
+key-file custody door (filesystem-only) — see the **Zero I/O** rule below.
 Keep everything else that way.
 
 ## Conventions
@@ -29,8 +30,7 @@ Keep everything else that way.
   > themselves; `SecretRedactor.php` in this tree is a `class_alias` shim —
   > the canonical kernel lives at `src/Security/SecretRedactor.php` since the
   > S-shared-10 promotion (`cc629d4`), and the Arr path is kept only for
-  > compatibility and roster hygiene. This is the sole I/O exception to the
-  > zero-I/O policy. Both `phlix-server` and the
+  > compatibility and roster hygiene. Both `phlix-server` and the
   > `phlix-hub` daemon need Sonarr/Radarr/Prowlarr/Bazarr integration; keeping
   > it in `phlix-shared` avoids duplicating HTTP wiring across repos. A future
   > refactor may extract these into a dedicated `phlix-arr-client` package.
@@ -45,6 +45,21 @@ Keep everything else that way.
   > [`docs/dev/arr-clients.md`](https://github.com/detain/phlix-docs/tree/master/docs/dev/arr-clients.md)
   > — the docs repo has no `main` ref, so its default branch is `master`)
   > in `detain/phlix-docs`.
+  >
+  > **Exception — `Security\SodiumTokenCipher` key-file custody
+  > (filesystem-only).** When the host supplies no usable raw key, the
+  > `fromConfig()` ladder falls through to `fromKeyFile()`, which performs
+  > real filesystem I/O: `is_file`, `mkdir`, `tempnam`, `file_put_contents`,
+  > `chmod`, `link`, `unlink` on the derive leg, and `file_get_contents` plus
+  > `fileperms` on the read leg (`cipherFromKeyFileContents()`). This is the
+  > second sanctioned exception to the zero-I/O charter and it is
+  > **filesystem-only — never network**: the cipher's crypto, logging and
+  > token round-trip arms stay pure. Every filesystem outcome degrades to
+  > `null` with a throttled warning rather than throwing inside a resident
+  > worker, and no key material ever reaches a log line. (The
+  > `Ed25519Pem` precedent keeps its key *custody* host-side; the token
+  > cipher's custody door shipped in-package with the v0.60.0 promotion, so
+  > the charter names it instead of pretending it is absent.)
 - **Forensics visibility.** `composer.json` excludes this file,
   `CHANGELOG.md`, and `CALIBER_LEARNINGS.md` from the Composer archive, so a
   dist consumer never receives them. Consumer-facing operational forensics
@@ -83,7 +98,7 @@ cooperative wait pattern with callback-based requests.
 ```text
 src/
   Arr/       # Phlix\Shared\Arr\* — *arr HTTP clients + Transport/ seam
-             #   (the sole zero-I/O exception; see the rule above)
+             #   (zero-I/O exception #1; see the rule above)
   Auth/      # Phlix\Shared\Auth\* — token, identity, claim types
   Console/   # Phlix\Shared\Console\* — machine-readable --json CLI
              #   envelope string kernels (v0.57 wave)
@@ -114,7 +129,9 @@ src/
   Security/  # Phlix\Shared\Security\* — Hmac compute()/verify() primitive
              #   (timing-safe sha256 colon-hex seam; server webhooks adopt it
              #   for the legacy sha256= arm — see README), plus JWT,
-             #   Ed25519 PEM, PKCE, Base64Url and origin-policy helpers
+             #   Ed25519 PEM, PKCE, Base64Url and origin-policy helpers,
+             #   and SodiumTokenCipher whose 0600 key-file custody door is
+             #   zero-I/O exception #2 (filesystem-only; see the rule above)
   Settings/  # Phlix\Shared\Settings\* — settings-column value codec,
              #   typed value ↔ persisted text (v0.57 wave)
   Subtitle/  # Phlix\Shared\Subtitle\* — subtitle source contract + DTOs
@@ -137,8 +154,10 @@ DTOs, tunnel and HTTP-over-relay envelopes); `Plugin/` and `Events/`
 are the plugin-facing surface (lifecycle, manifest, PSR-14 event DTOs
 and the `Plugin/EventNameMap` alias table); `Metadata/` and `Subtitle/`
 hold the two plugin source contracts the server's registries consume;
-`Arr/` is the sole sanctioned I/O exception (*arr clients behind the
-pluggable transport seam — see the rule above); `Console/`, `Database/`,
+`Arr/` is a sanctioned I/O exception (*arr clients behind the
+pluggable transport seam — see the rule above), and the other is
+`Security\SodiumTokenCipher`'s key-file custody door (filesystem-only — see
+the rule above); `Console/`, `Database/`,
 `Http/`, `Metrics/`, `RateLimit/`, `Runtime/`, `Settings/` and `Updates/`
 carry the v0.57 consolidation wave's shared server/hub kernels (CLI JSON
 envelope, MySQL transaction/retry/upsert state, HTTP wire laws, the
