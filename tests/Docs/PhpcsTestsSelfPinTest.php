@@ -20,6 +20,12 @@
  * description, and the count spelled out there must equal the number of
  * elements. A third exclusion added without its write-up reddens the suite.
  *
+ * The warning figure also lives as a copy outside the ruleset — the comment
+ * over the tests/ step in `.github/workflows/ci.yml`, which is where
+ * phlix-shared-018's silent drift was measured twice before anyone noticed.
+ * Those copies are read and compared with the live run too, so the pin cannot
+ * rotate in one surface and stay stale in another.
+ *
  * A failure here is a documentation bug with one honest fix: re-measure and
  * correct the figure in the same commit. Never "fix" it by adding an
  * exclusion — that is the ceiling-silence law stated in the ruleset itself.
@@ -222,6 +228,57 @@ final class PhpcsTestsSelfPinTest extends TestCase
             'phpcs-tests.xml says "' . $claimed . ' sniff exclusions" in prose but carries '
             . count($granted) . ' <exclude> element(s).',
         );
+    }
+
+    /**
+     * The same figure is copied into prose outside the ruleset — the comment
+     * over the tests/ step in `.github/workflows/ci.yml`, and the ruleset's
+     * own exit-code paragraph. A second copy nothing measures is how
+     * phlix-shared-018 happened twice, so every copy is read here and
+     * compared with the live run rather than trusted.
+     */
+    public function test_prose_copies_of_the_warning_figure_match_the_live_run(): void
+    {
+        $live = $this->liveTotals()['warnings'];
+
+        $surfaces = [
+            'the ci.yml tests/ step comment' => dirname(__DIR__, 2) . '/.github/workflows/ci.yml',
+            'the phpcs-tests.xml exit-code paragraph' => self::RULESET,
+        ];
+
+        foreach ($surfaces as $label => $path) {
+            $flat = self::flatten((string) file_get_contents($path));
+
+            // [\s#]* swallows the `#` continuation markers a hard-wrapped YAML
+            // comment carries between the figure and the phrase it belongs to.
+            $matched = preg_match('/the (\d+)[\s#]*pre-existing LineLength warnings/', $flat, $bits);
+            if ($matched !== 1) {
+                self::fail(
+                    $label . ' must state the pre-existing LineLength warning count in the '
+                    . '"the N pre-existing LineLength warnings" form; it does not, so this '
+                    . 'tripwire cannot check the copy it exists to check.',
+                );
+            }
+
+            $this->assertSame(
+                $live,
+                (int) $bits[1],
+                $label . ' says ' . $bits[1] . ' pre-existing LineLength warnings; the live '
+                . 'gate measures ' . $live . '. Rotate the copy in the same commit as the '
+                . 'self-pin (DRIFT RITUAL, phpcs-tests.xml).',
+            );
+        }
+    }
+
+    /**
+     * Every run of whitespace collapsed to one space, so a claim wrapped
+     * across source lines is still one claim.
+     */
+    private static function flatten(string $text): string
+    {
+        $flat = preg_replace('/\s+/', ' ', $text);
+
+        return $flat === null ? $text : $flat;
     }
 
     /**

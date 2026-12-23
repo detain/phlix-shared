@@ -78,12 +78,16 @@ jobs:
         run: ./vendor/bin/phpcs --standard=PSR12 --colors src/
 
       # Additive tests/ gate (mirrors phlix-server coding-standards.yml). THE
-      # GATE IS phpcs's NONZERO EXIT CODE: errors exit non-zero; the 28
+      # GATE IS phpcs's NONZERO EXIT CODE: errors exit non-zero; the 266
       # pre-existing LineLength warnings stay printed in the log and are
       # neutralized in the exit math ONLY by the documented
       # ignore_warnings_on_exit config inside phpcs-tests.xml — never by `-n`,
       # never by `|| true`. Every exclusion in that ruleset carries its own
-      # measurement and classification.
+      # measurement and classification. The figure in this comment is a COPY
+      # of the phpcs-tests.xml self-pin, not a second authority: rotate it in
+      # the same commit as that prose, and
+      # `tests/Docs/PhpcsTestsSelfPinTest.php` re-measures it here too, so a
+      # silent drift (finding phlix-shared-018, twice over) reddens the suite.
       - name: Run PHPCS on tests/ (PSR-12 minus two documented test-idiom sniffs)
         run: ./vendor/bin/phpcs --standard=phpcs-tests.xml --colors
 

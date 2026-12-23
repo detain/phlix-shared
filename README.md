@@ -786,16 +786,27 @@ stated were the commands (shared-079 / DX-007: the ritual lived in tribal
 memory). They are these, in this order, at the tip of `master`:
 
 ```bash
-# 0. Everything below is one commit. Fold the `## [Unreleased]` bucket
-#    verbatim into a new `## [X.Y.Z] - YYYY-MM-DD` heading (AGENTS.md
-#    "CHANGELOG entry style (forward-only)": released sections are never
-#    rewritten), bump `src/Version.php`, and restamp THIS file — the
-#    `**vX.Y.Z**` status line and the `composer require
+# 0. Everything below is one commit. Fold the `## [Unreleased]` bucket's
+#    release payload verbatim into a new `## [X.Y.Z] - YYYY-MM-DD` heading
+#    (AGENTS.md "CHANGELOG entry style (forward-only)": released sections
+#    are never rewritten), bump `src/Version.php`, and restamp THIS file —
+#    the `**vX.Y.Z**` status line and the `composer require
 #    detain/phlix-shared:^X.Y` example (below 1.0 the caret does not admit
 #    the next minor, so a stale install line silently pins adopters to the
 #    old release). If the cut moved test lines, rotate the phpcs-tests.xml
 #    self-pin in the same commit; `tests/Docs/PhpcsTestsSelfPinTest.php`
 #    reddens otherwise.
+#    "Fold" is NOT "empty the bucket". The bucket survives the cut
+#    populated, because `tests/Docs/ChangelogShapeTest.php` fails loud on an
+#    empty `[Unreleased]` body ("refusing vacuous green") and pins the dated
+#    shared-044 forward erratum inside that same body. So the erratum does
+#    not fold: it records damage in an EARLIER cut, not payload of this one,
+#    and it stays under the heading while everything else moves. A release
+#    that folds the erratum too must, in the same commit, retire
+#    `test_forward_erratum_names_shared044_and_restamps_the_owner_quote` and
+#    leave a fresh forward entry behind — that is a plan-step decision (the
+#    guard is S-shared-031's), not a ritual detail. Step 1 is the leg that
+#    reddens a bucket folded wrong.
 
 # 1. Prove the bar at the exact bytes being released.
 composer check          # the full CI sequence in CI job order
@@ -803,8 +814,12 @@ composer check          # the full CI sequence in CI job order
 # 2. Commit, then tag the commit — annotated, never lightweight. Every cut
 #    since v0.45.0 is annotated (`git for-each-ref refs/tags` reports
 #    objecttype `tag`); the 19 lightweight tags at or below v0.44.0 are
-#    pre-ritual history the guards record, not repair. The message's first
-#    line is the cut headline.
+#    pre-ritual history this file records, not repairs. The split is stated
+#    here as measured prose: no guard inspects a tag's objecttype, so
+#    `git for-each-ref refs/tags --format='%(refname:lstrip=2) %(objecttype)'`
+#    is what answers the question, and a new cut that ships a lightweight tag
+#    is a law breach this paragraph names. The message's first line is the cut
+#    headline.
 git commit -m "chore(release): X.Y.Z"
 git tag -a "vX.Y.Z" -m "vX.Y.Z — <cut headline>"
 
