@@ -9,11 +9,83 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
      renders as literal text. Released sections below are verbatim history and
      are never edited to fix rendering — the cure is a definition here, one per
      bare citation used anywhere in this file, pointing at the release tag on
-     GitHub. Backticked `[x.y.z]` citations are code spans and need none. The
+     GitHub. That set is every `## [x.y.z]` version heading, the `##
+     [Unreleased]` heading (its citation is the diff against the latest tag),
+     and every bare prose citation. Backticked `[x.y.z]` citations are code
+     spans and need none. Two seam exceptions, recorded by the v0.55.0 hygiene
+     note below: [0.5.0] has no git tag — its content shipped in v0.5.1, so it
+     links there; [0.9.0] has no single tag (its content spread across the
+     v0.9.x tags), so it is deliberately left undefined and renders as literal
+     text rather than point at a false target. The
      date-separator drift between the pre-0.10 em-dash headings and the
      hyphenated later ones is the published record, deliberately kept; see the
-     dated errata under [0.53.0]. (shared-086 / DOCWRITE-011) -->
+     dated errata under [0.53.0]. (shared-086 / DOCWRITE-011; heading-wide cure
+     and seam exceptions added in the S-shared-048 round-2 fix) -->
+[Unreleased]: https://github.com/detain/phlix-shared/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/detain/phlix-shared/releases/tag/v0.60.0
+[0.59.0]: https://github.com/detain/phlix-shared/releases/tag/v0.59.0
+[0.58.0]: https://github.com/detain/phlix-shared/releases/tag/v0.58.0
+[0.57.0]: https://github.com/detain/phlix-shared/releases/tag/v0.57.0
+[0.56.0]: https://github.com/detain/phlix-shared/releases/tag/v0.56.0
+[0.55.0]: https://github.com/detain/phlix-shared/releases/tag/v0.55.0
+[0.54.0]: https://github.com/detain/phlix-shared/releases/tag/v0.54.0
+[0.53.0]: https://github.com/detain/phlix-shared/releases/tag/v0.53.0
+[0.52.0]: https://github.com/detain/phlix-shared/releases/tag/v0.52.0
+[0.51.0]: https://github.com/detain/phlix-shared/releases/tag/v0.51.0
+[0.50.0]: https://github.com/detain/phlix-shared/releases/tag/v0.50.0
+[0.49.1]: https://github.com/detain/phlix-shared/releases/tag/v0.49.1
+[0.49.0]: https://github.com/detain/phlix-shared/releases/tag/v0.49.0
+[0.48.1]: https://github.com/detain/phlix-shared/releases/tag/v0.48.1
+[0.48.0]: https://github.com/detain/phlix-shared/releases/tag/v0.48.0
+[0.47.0]: https://github.com/detain/phlix-shared/releases/tag/v0.47.0
+[0.46.0]: https://github.com/detain/phlix-shared/releases/tag/v0.46.0
+[0.45.0]: https://github.com/detain/phlix-shared/releases/tag/v0.45.0
+[0.44.0]: https://github.com/detain/phlix-shared/releases/tag/v0.44.0
+[0.43.0]: https://github.com/detain/phlix-shared/releases/tag/v0.43.0
+[0.42.0]: https://github.com/detain/phlix-shared/releases/tag/v0.42.0
+[0.41.0]: https://github.com/detain/phlix-shared/releases/tag/v0.41.0
+[0.40.0]: https://github.com/detain/phlix-shared/releases/tag/v0.40.0
+[0.39.0]: https://github.com/detain/phlix-shared/releases/tag/v0.39.0
+[0.38.0]: https://github.com/detain/phlix-shared/releases/tag/v0.38.0
+[0.37.0]: https://github.com/detain/phlix-shared/releases/tag/v0.37.0
+[0.36.0]: https://github.com/detain/phlix-shared/releases/tag/v0.36.0
+[0.35.0]: https://github.com/detain/phlix-shared/releases/tag/v0.35.0
+[0.34.0]: https://github.com/detain/phlix-shared/releases/tag/v0.34.0
+[0.33.0]: https://github.com/detain/phlix-shared/releases/tag/v0.33.0
+[0.32.0]: https://github.com/detain/phlix-shared/releases/tag/v0.32.0
+[0.31.0]: https://github.com/detain/phlix-shared/releases/tag/v0.31.0
+[0.30.0]: https://github.com/detain/phlix-shared/releases/tag/v0.30.0
+[0.29.0]: https://github.com/detain/phlix-shared/releases/tag/v0.29.0
+[0.28.0]: https://github.com/detain/phlix-shared/releases/tag/v0.28.0
+[0.27.0]: https://github.com/detain/phlix-shared/releases/tag/v0.27.0
+[0.26.0]: https://github.com/detain/phlix-shared/releases/tag/v0.26.0
+[0.25.0]: https://github.com/detain/phlix-shared/releases/tag/v0.25.0
+[0.24.0]: https://github.com/detain/phlix-shared/releases/tag/v0.24.0
+[0.23.0]: https://github.com/detain/phlix-shared/releases/tag/v0.23.0
+[0.22.0]: https://github.com/detain/phlix-shared/releases/tag/v0.22.0
+[0.21.0]: https://github.com/detain/phlix-shared/releases/tag/v0.21.0
+[0.20.0]: https://github.com/detain/phlix-shared/releases/tag/v0.20.0
+[0.19.0]: https://github.com/detain/phlix-shared/releases/tag/v0.19.0
+[0.18.0]: https://github.com/detain/phlix-shared/releases/tag/v0.18.0
+[0.16.0]: https://github.com/detain/phlix-shared/releases/tag/v0.16.0
+[0.15.0]: https://github.com/detain/phlix-shared/releases/tag/v0.15.0
+[0.14.0]: https://github.com/detain/phlix-shared/releases/tag/v0.14.0
+[0.13.0]: https://github.com/detain/phlix-shared/releases/tag/v0.13.0
+[0.12.0]: https://github.com/detain/phlix-shared/releases/tag/v0.12.0
+[0.11.1]: https://github.com/detain/phlix-shared/releases/tag/v0.11.1
+[0.11.0]: https://github.com/detain/phlix-shared/releases/tag/v0.11.0
+[0.10.1]: https://github.com/detain/phlix-shared/releases/tag/v0.10.1
+[0.10.0]: https://github.com/detain/phlix-shared/releases/tag/v0.10.0
+[0.9.1]: https://github.com/detain/phlix-shared/releases/tag/v0.9.1
+[0.8.0]: https://github.com/detain/phlix-shared/releases/tag/v0.8.0
+[0.7.0]: https://github.com/detain/phlix-shared/releases/tag/v0.7.0
+[0.6.0]: https://github.com/detain/phlix-shared/releases/tag/v0.6.0
+[0.5.1]: https://github.com/detain/phlix-shared/releases/tag/v0.5.1
+[0.5.0]: https://github.com/detain/phlix-shared/releases/tag/v0.5.1
+[0.4.0]: https://github.com/detain/phlix-shared/releases/tag/v0.4.0
 [0.3.0]: https://github.com/detain/phlix-shared/releases/tag/v0.3.0
+[0.2.0]: https://github.com/detain/phlix-shared/releases/tag/v0.2.0
+[0.1.0]: https://github.com/detain/phlix-shared/releases/tag/v0.1.0
 
 ## [Unreleased]
 
