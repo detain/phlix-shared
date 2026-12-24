@@ -4,6 +4,17 @@ All notable changes to `detain/phlix-shared` are documented here.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+<!-- Link reference definitions (additive zone). A bare [x.y.z] citation in
+     the published prose has no target of its own, so without a definition it
+     renders as literal text. Released sections below are verbatim history and
+     are never edited to fix rendering — the cure is a definition here, one per
+     bare citation used anywhere in this file, pointing at the release tag on
+     GitHub. Backticked `[x.y.z]` citations are code spans and need none. The
+     date-separator drift between the pre-0.10 em-dash headings and the
+     hyphenated later ones is the published record, deliberately kept; see the
+     dated errata under [0.53.0]. (shared-086 / DOCWRITE-011) -->
+[0.3.0]: https://github.com/detain/phlix-shared/releases/tag/v0.3.0
+
 ## [Unreleased]
 
 Docs: forward erratum (2026-12-23) for the `[0.60.0]` section — shared-044.

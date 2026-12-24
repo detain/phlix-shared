@@ -8,19 +8,21 @@
 [![Code style](https://img.shields.io/badge/code%20style-PSR--12-blueviolet)](https://www.php-fig.org/psr/psr-12/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Shared interfaces, DTOs, event names, and protocol types used by both
-[`detain/phlix-server`](https://github.com/detain/phlix-server) (the media server)
-and [`detain/phlix-hub`](https://github.com/detain/phlix-hub) (the multi-server hub).
-Composer-installable, PHP 8.3+, zero I/O by charter — pure interfaces and
-value objects, with two sanctioned exceptions, and bundled I/O is confined to
-them alone. **(1) The `Arr\*` namespace:** the blocking cURL
+Shared interfaces, DTOs, event names, and protocol types, used by
+[`detain/phlix-server`](https://github.com/detain/phlix-server) (the media server),
+[`detain/phlix-hub`](https://github.com/detain/phlix-hub) (the multi-server hub),
+[`detain/phlix-console-client`](https://github.com/detain/phlix-console-client) (the
+terminal client), and the `detain/phlix-plugin-*` provider repos. Composer-installable,
+PHP 8.3+, pure interfaces and value objects: the zero-I/O charter admits exactly
+two sanctioned exceptions. **(1) The `Arr/` namespace:** the blocking cURL
 `CurlArrTransport` default of the *arr HTTP clients, plus
 `TrashGuidesProvider`'s own blocking stream fetches and its optional
 `config/trash_guides.php` local read. **(2) `Security\SodiumTokenCipher`'s
 key-file custody door — filesystem-only, never network:** when the host
-supplies no usable raw key, `fromConfig()` reads (or on first use derives) the
-host's 0600 key file — `is_file`/`mkdir`/`tempnam`/`file_put_contents`/`chmod`/`link`/`unlink`,
-then `file_get_contents`/`fileperms` on the published path — and every
+supplies no usable raw key, `fromConfig()` reads the host's 0600 key file, or
+derives it on first use. The derive leg runs
+`is_file`/`mkdir`/`tempnam`/`file_put_contents`/`chmod`/`link`/`unlink`; the
+read leg runs `file_get_contents`/`fileperms` on the published path. Every
 filesystem outcome degrades to `null` with a throttled warning instead of
 throwing inside a resident worker. Everything else in `src/` does no I/O at
 all; see [`AGENTS.md`](AGENTS.md) (in the git checkout; it is excluded from the Composer archive).
@@ -82,7 +84,7 @@ there to help you choose *which* class to depend on, not to get started.
 
 ## Status
 
-**v0.60.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, this paragraph, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in v0.60.0. Cumulative surface:
+**v0.60.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, the Status section, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in v0.60.0. Cumulative surface:
 
 - `Phlix\Shared\Plugin\{LifecycleInterface, ConfigurableInterface, Manifest, ManifestType, ManifestValidationError, EventNameMap}`
 - `Phlix\Shared\Events\{AbstractEvent, Playback\*, Library\*, Auth\*}` — 12 event DTOs.
@@ -108,10 +110,10 @@ there to help you choose *which* class to depend on, not to get started.
   `FrameCodec` is the canonical binary frame encoder (encode legs + hello/hello-ack JSON shapes; 0.56.0+);
   `FrameCodecWireAdapter` object-wraps those statics behind `RelayWireCodecInterface`, with `decode()`
   failing loudly by design — inbound decoding stays repo-local (server skip-oracle vs hub throw-on-unknown);
-  `SyncPlayDialect` is the canonical `syncplay_*` wire message-type catalog (shipped in v0.55.0);
+  `SyncPlayDialect` is the canonical `syncplay_*` wire message-type catalog (0.55.0+);
   plus `Relay\{RelayHttpRequest, RelayHttpRequestHead, RelayHttpRequestChunk, RelayHttpRequestCodec}` and
   `Relay\{RelayHttpResponseHead, RelayHttpResponseChunk, RelayHttpResponseCodec}` —
-  HTTP-over-relay request/response envelopes + `HEAD→BODY*→END` chunk framing (0.10.0+).
+  HTTP-over-relay request/response envelopes + `HEAD -> BODY* -> END` chunk framing (0.10.0+).
 - `Phlix\Shared\Arr\{ArrClientInterface, ArrClientFactory, AbstractArrClient, BazarrClient, ProwlarrClient, RadarrClient, SonarrClient, SyncResult, TrashGuidesProvider}` —
   *arr HTTP clients with their factory, shared base, sync value object and
   TrashGuides provider; `Arr\Transport\{ArrTransportInterface, CurlArrTransport}` is the pluggable
@@ -433,7 +435,7 @@ dependency set (keep-by-decision, not oversight; see
 
 The package has zero framework dependencies — no Workerman, no Monolog,
 no Smarty. It is intended to be safely required by any PHP 8.3+ codebase,
-with one caveat: the `Arr\*` HTTP clients are real network code (their
+with one caveat: the `Arr/` HTTP clients are real network code (their
 default transport needs `ext-curl`, or inject an `ArrTransportInterface`;
 see [`AGENTS.md`](AGENTS.md) in the git checkout).
 
@@ -513,7 +515,7 @@ Disposition vocabulary:
 | Surface | Since | Disposition | Basis |
 | --- | --- | --- | --- |
 | `Http\Envelope` | 0.60.0 | adopt-by-wave | parse twin of `ErrorEnvelope`; **console has already flipped** — `src/Api/ApiClient.php` imports the class and its `decode()` delegates to `Envelope::classify()` (d78b34c, 2026-12-10, landed together with the `^0.60.0` pin), so what is still owed is the server/hub emit-side swap; the header now reads `ADOPTION STATUS — LIVE (console), PENDING (server/hub)` (restated by S-shared-017, which also pinned the kernel's wave as 0.60.0) |
-| `Http\ErrorEnvelope` | 0.57.0 | adopt-by-wave | hosts hand-roll the envelope today; swap-in lands its named fixes (see header) |
+| `Http\ErrorEnvelope` | 0.57.0 | adopt-by-wave | hosts hand-roll the envelope today; swap-in lands its named fixes (see the `ErrorEnvelope` class header) |
 | `Http\ReasonPhrases` | 0.57.0 | adopt-by-wave | reason-phrase table currently duplicated as host literals |
 | `Http\StaticPathPolicy` | 0.57.0 | adopt-by-wave | static-path law enforced per host until swap |
 | `Http\TrustedProxyResolver` | 0.57.0 | adopt-by-wave | twin census: both hosts keep a private resolver |
@@ -587,7 +589,7 @@ the default; the factory's class docblock carries the full posture truth.
 
 The seam is one method: raw `Name: value` header strings in, shaped
 `['status' => int, 'body' => string]` out. Implementing it over your own
-event-loop HTTP client is what keeps the `Arr\*` clients cooperative on
+event-loop HTTP client is what keeps the `Arr/` clients cooperative on
 Workerman/Swoole runtimes. This example answers canned bytes, so it runs
 hermetically — no network:
 

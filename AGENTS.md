@@ -17,49 +17,50 @@ Keep everything else that way.
 - **Static analysis bar:** PHPStan level 9 and Psalm errorLevel 1, both
   green from day 1. No baselines.
 - **Zero I/O.** No filesystem reads, no network, no DB, no logging
-  side-effects. Interfaces and DTOs only.
-  > **Exception — `Arr/` namespace.** The `src/Arr/` tree (ten files plus
-  > its `Transport/` seam) is exempt from the zero-I/O charter:
-  > `AbstractArrClient` and its four concrete clients (`SonarrClient`,
-  > `RadarrClient`, `ProwlarrClient`, `BazarrClient`) — driven by
-  > `CurlArrTransport` when no transport is injected — perform real
-  > HTTP/cURL calls, and `TrashGuidesProvider` performs real network
-  > fetches. The tree's remaining members (`ArrClientInterface`,
-  > `Transport/ArrTransportInterface`, `ArrClientFactory`, `SyncResult`) are
-  > its interface, wiring, DTO, and helper parts and perform no I/O
-  > themselves; `SecretRedactor.php` in this tree is a `class_alias` shim —
-  > the canonical kernel lives at `src/Security/SecretRedactor.php` since the
-  > S-shared-10 promotion (`cc629d4`), and the Arr path is kept only for
-  > compatibility and roster hygiene. Both `phlix-server` and the
-  > `phlix-hub` daemon need Sonarr/Radarr/Prowlarr/Bazarr integration; keeping
-  > it in `phlix-shared` avoids duplicating HTTP wiring across repos. A future
-  > refactor may extract these into a dedicated `phlix-arr-client` package.
-  > Note: `TrashGuidesProvider` additionally performs a filesystem
-  > `include`/read (it looks for an optional `config/trash_guides.php`
-  > override — resolving inside this package's own root, hence only reachable
-  > by editing the vendor tree; consumers get the hardcoded fallback URLs), so
-  > this exception also covers local file reads — not just HTTP/cURL.
-  > See the full developer guide
-  > [`arr-clients.md`](../phlix-docs/docs/dev/arr-clients.md)
-  > (also published at
-  > [`docs/dev/arr-clients.md`](https://github.com/detain/phlix-docs/tree/master/docs/dev/arr-clients.md)
-  > — the docs repo has no `main` ref, so its default branch is `master`)
-  > in `detain/phlix-docs`.
-  >
-  > **Exception — `Security\SodiumTokenCipher` key-file custody
-  > (filesystem-only).** When the host supplies no usable raw key, the
-  > `fromConfig()` ladder falls through to `fromKeyFile()`, which performs
-  > real filesystem I/O: `is_file`, `mkdir`, `tempnam`, `file_put_contents`,
-  > `chmod`, `link`, `unlink` on the derive leg, and `file_get_contents` plus
-  > `fileperms` on the read leg (`cipherFromKeyFileContents()`). This is the
-  > second sanctioned exception to the zero-I/O charter and it is
-  > **filesystem-only — never network**: the cipher's crypto, logging and
-  > token round-trip arms stay pure. Every filesystem outcome degrades to
-  > `null` with a throttled warning rather than throwing inside a resident
-  > worker, and no key material ever reaches a log line. (The
-  > `Ed25519Pem` precedent keeps its key *custody* host-side; the token
-  > cipher's custody door shipped in-package with the v0.60.0 promotion, so
-  > the charter names it instead of pretending it is absent.)
+  side-effects. Interfaces and DTOs only. The charter admits exactly two
+  sanctioned exceptions, one bullet each:
+
+  - **Exception — `Arr/` namespace.** The `src/Arr/` tree (ten files plus
+    its `Transport/` seam) is exempt from the zero-I/O charter:
+    `AbstractArrClient` and its four concrete clients (`SonarrClient`,
+    `RadarrClient`, `ProwlarrClient`, `BazarrClient`) — driven by
+    `CurlArrTransport` when no transport is injected — perform real
+    HTTP/cURL calls, and `TrashGuidesProvider` performs real network
+    fetches. The tree's remaining members (`ArrClientInterface`,
+    `Transport/ArrTransportInterface`, `ArrClientFactory`, `SyncResult`) are
+    its interface, wiring, DTO, and helper parts and perform no I/O
+    themselves; `SecretRedactor.php` in this tree is a `class_alias` shim —
+    the canonical kernel lives at `src/Security/SecretRedactor.php` since the
+    S-shared-10 promotion (`cc629d4`), and the Arr path is kept only for
+    compatibility and roster hygiene. Both `phlix-server` and the
+    `phlix-hub` daemon need Sonarr/Radarr/Prowlarr/Bazarr integration; keeping
+    it in `phlix-shared` avoids duplicating HTTP wiring across repos. A future
+    refactor may extract these into a dedicated `phlix-arr-client` package.
+    Note: `TrashGuidesProvider` additionally performs a filesystem
+    `include`/read (it looks for an optional `config/trash_guides.php`
+    override — resolving inside this package's own root, hence only reachable
+    by editing the vendor tree; consumers get the hardcoded fallback URLs), so
+    this exception also covers local file reads — not just HTTP/cURL.
+    See the full developer guide
+    [`arr-clients.md`](../phlix-docs/docs/dev/arr-clients.md)
+    (also published at
+    [`docs/dev/arr-clients.md`](https://github.com/detain/phlix-docs/tree/master/docs/dev/arr-clients.md)
+    — the docs repo has no `main` ref, so its default branch is `master`)
+    in `detain/phlix-docs`.
+  - **Exception — `Security\SodiumTokenCipher` key-file custody
+    (filesystem-only).** When the host supplies no usable raw key, the
+    `fromConfig()` ladder falls through to `fromKeyFile()`, which performs
+    real filesystem I/O: `is_file`, `mkdir`, `tempnam`, `file_put_contents`,
+    `chmod`, `link`, `unlink` on the derive leg, and `file_get_contents` plus
+    `fileperms` on the read leg (`cipherFromKeyFileContents()`). This is the
+    second sanctioned exception to the zero-I/O charter and it is
+    **filesystem-only — never network**: the cipher's crypto, logging and
+    token round-trip arms stay pure. Every filesystem outcome degrades to
+    `null` with a throttled warning rather than throwing inside a resident
+    worker, and no key material ever reaches a log line. (The
+    `Ed25519Pem` precedent keeps its key *custody* host-side; the token
+    cipher's custody door shipped in-package with the v0.60.0 promotion, so
+    the charter names it instead of pretending it is absent.)
 - **Forensics visibility.** `composer.json` excludes this file,
   `CHANGELOG.md`, and `CALIBER_LEARNINGS.md` from the Composer archive, so a
   dist consumer never receives them. Consumer-facing operational forensics

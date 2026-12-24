@@ -135,7 +135,7 @@ verbatim history: corrections take the form of a new entry, not a rewrite.
 
 `composer.json`'s `archive.exclude` drops the agent- and history-facing
 files from the distributed package — `AGENTS.md`, `CALIBER_LEARNINGS.md`
-and `CHANGELOG.md` among them — so a packagist install would otherwise
+and `CHANGELOG.md` among them — so a Packagist install would otherwise
 carry no contribution path at all. This file is **not** in that list: it
 ships by default, the human on-ramp the git-tree authority cannot reach.
 Depth beyond these gates:

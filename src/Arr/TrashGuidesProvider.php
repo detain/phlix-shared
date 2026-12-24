@@ -582,9 +582,11 @@ class TrashGuidesProvider
      * https gate, byte cap, deadline, and 2xx law live in the caller, so a
      * seam cannot route around any of them.
      *
-     * @param float $remainingSeconds Deadline budget left for this hop —
-     *                                handed to the seam and used as the
-     *                                stream timeout alike.
+     * @param string $url               The hop target to dial.
+     * @param float  $remainingSeconds  Deadline budget left for this hop —
+     *                                  handed to the seam and used as the
+     *                                  stream timeout alike.
+     * @param int    $maxBytes          Body byte ceiling for this hop.
      *
      * @return array{0: string, 1: list<string>}
      *
@@ -610,8 +612,9 @@ class TrashGuidesProvider
      * stable public prefix instead of flowing into redirect parsing or
      * JSON-decode.
      *
-     * @param mixed $result   Raw seam return value.
-     * @param int   $maxBytes The per-hop byte ceiling enforced on this hop.
+     * @param mixed  $result   Raw seam return value.
+     * @param string $url      The hop target, named in every refusal message.
+     * @param int    $maxBytes The per-hop byte ceiling enforced on this hop.
      *
      * @return array{0: string, 1: list<string>} Verified body and header stack.
      *
@@ -646,12 +649,12 @@ class TrashGuidesProvider
             }
         }
 
-        /** @var list<string> $headers */
         $maxBytes = max(1, $maxBytes);
         if (strlen($body) > $maxBytes) {
             throw $refusal('response exceeds the ' . $maxBytes . '-byte cap');
         }
 
+        /** @var list<string> $headers */
         return [$body, $headers];
     }
 
@@ -660,6 +663,9 @@ class TrashGuidesProvider
      * wrapper auto-follow OFF (the caller validates every hop), the REMAINING
      * overall deadline as this hop's activity timeout, and the honest
      * Accept/User-Agent headers.
+     *
+     * @param float $remainingSeconds This hop's activity timeout — the overall
+     *                                deadline's remaining budget.
      *
      * @return resource
      */
@@ -706,6 +712,10 @@ class TrashGuidesProvider
      * a poisoned redirect — cannot turn this fetch into a local read
      * (`file://`, `php://`, …) whose content lands in the *arr supply chain.
      *
+     * @param string $candidate The URL about to be dialed.
+     *
+     * @return string The same URL, once the gate has accepted it.
+     *
      * @throws RuntimeException When the candidate is not an https URL.
      */
     private function requireHttpsUrl(string $candidate): string
@@ -742,6 +752,7 @@ class TrashGuidesProvider
      * pulled, and reaching the extra byte is the oversize verdict (the body
      * is dropped, never decoded).
      *
+     * @param string   $url      The URL to read.
      * @param resource $context  Stream context for the read.
      * @param int      $maxBytes Body byte ceiling (>= 1).
      *
@@ -834,6 +845,11 @@ class TrashGuidesProvider
      * given — the caller's https gate polices it), protocol-relative (takes
      * the request scheme), root-relative (anchors on the authority), and
      * path-relative (resolves against the base directory).
+     *
+     * @param string $base   The URL just requested (resolution base).
+     * @param string $target The reference form reported by the wrapper.
+     *
+     * @return string The absolute URL to dial.
      */
     private function absoluteUrl(string $base, string $target): string
     {
