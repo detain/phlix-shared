@@ -107,9 +107,24 @@ final class UuidTest extends TestCase
     public function testTheV4PatternIsPublicAndCanonical(): void
     {
         $this->assertSame(
-            '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D',
             Uuid::V4_PATTERN,
         );
+    }
+
+    /**
+     * Anchor law (S-shared-006): `$` alone lets PCRE match before a final
+     * newline, so the pattern carries /D — a canonical id plus a trailing
+     * control byte is NOT a canonical v4 and must never slip the boundary
+     * check that proves path-segment ids (37 bytes is not 36).
+     */
+    public function testIsV4RefusesTrailingNewlineAndControlBytes(): void
+    {
+        $uuid = '550e8400-e29b-41d4-a716-446655440000';
+
+        $this->assertFalse(Uuid::isV4($uuid . "\n"), 'trailing LF must be rejected');
+        $this->assertFalse(Uuid::isV4($uuid . "\r\n"), 'trailing CRLF must be rejected');
+        $this->assertFalse(Uuid::isV4($uuid . "\0"), 'trailing NUL must be rejected');
     }
 
     /**

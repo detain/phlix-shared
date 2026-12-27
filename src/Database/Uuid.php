@@ -60,8 +60,14 @@ final readonly class Uuid
      * Public here where the server twin kept it private: boundary checks and
      * fixture validators at the consumers want the ONE pattern, not a copy of
      * it (duplicated regexes are how shape laws drift).
+     *
+     * The `/D` modifier makes `$` a strict end anchor: bare `$` lets PCRE
+     * match before a final newline, so without it `isV4($id."\n")` proved a
+     * 37-byte string canonical at the path boundary — the stricter-validation
+     * contract (stored ids are already canonical, so no valid id changes
+     * verdict; safe tag roll).
      */
-    public const V4_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
+    public const V4_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/D';
 
     /**
      * Generate a random UUID v4 string from the CSPRNG.
