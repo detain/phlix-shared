@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Phlix\Shared\Tests\Relay;
 
 use InvalidArgumentException;
+use Phlix\Shared\Relay\FrameCodec;
 use Phlix\Shared\Relay\RelayFrame;
 use Phlix\Shared\Relay\RelayFrameType;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -65,6 +66,48 @@ final class RelayFrameTest extends TestCase
         $this->expectExceptionMessage('RelayFrame: "seq" must be a uint32 (0..0xFFFFFFFF), got ' . $seq . '.');
 
         new RelayFrame(RelayFrameType::DATA, $seq, '');
+    }
+
+    /**
+     * The uint16 wire cap is enforced at construction (S-shared-037), not
+     * deferred to encode(): a payload that could never be encoded can never
+     * be held in a frame either. One law, one number — the cap is
+     * {@see FrameCodec::MAX_PAYLOAD_LENGTH}, not a second constant.
+     */
+    public function test_payload_at_wire_cap_is_accepted_and_encodes_byte_identically(): void
+    {
+        $payload = str_repeat('A', FrameCodec::MAX_PAYLOAD_LENGTH);
+        $frame = new RelayFrame(RelayFrameType::DATA, 0xABCD, $payload);
+
+        $this->assertSame(65535, strlen($frame->payload));
+
+        // Peers observe identical bytes: the cap-sized frame constructed via
+        // the ctor encodes to exactly the pinned wire shape (same golden as
+        // the FrameCodec max-size test — the ctor guard must not shift it).
+        $encoded = FrameCodec::encode($frame->type, $frame->seq, $frame->payload);
+        $this->assertSame(7 + 65535, strlen($encoded));
+        $this->assertSame("\x00\x00\xAB\xCD\x05\xFF\xFF", substr($encoded, 0, 7));
+        $this->assertSame($payload, substr($encoded, 7));
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function provide_oversized_payload(): array
+    {
+        return [
+            'cap + 1' => [65536],
+            '100 KB' => [100 * 1024],
+        ];
+    }
+
+    #[DataProvider('provide_oversized_payload')]
+    public function test_oversized_payload_throws_at_construction_not_encode(int $size): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('RelayFrame: "payload" must not exceed 65535 bytes, got ' . $size . '.');
+
+        new RelayFrame(RelayFrameType::DATA, 1, str_repeat('A', $size));
     }
 
     public function test_channel_id_aliases_seq_for_client_scoped_frames(): void

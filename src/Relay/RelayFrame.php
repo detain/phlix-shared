@@ -66,11 +66,16 @@ final readonly class RelayFrame
      *                                tunnel-scoped frames use 0. See class doc.
      *                                Must fit the 4-byte wire field
      *                                (0..0xFFFFFFFF).
-     * @param string         $payload Raw byte payload (may be empty).
+     * @param string         $payload Raw byte payload (may be empty). Must
+     *                                fit the 2-byte wire length field
+     *                                (at most {@see FrameCodec::MAX_PAYLOAD_LENGTH}
+     *                                bytes).
      *
      * @throws InvalidArgumentException When `$seq` is negative or exceeds
      *                                  0xFFFFFFFF (it could not be encoded
-     *                                  into the uint32 wire field).
+     *                                  into the uint32 wire field), or when
+     *                                  `$payload` is longer than the wire
+     *                                  cap (it could never be encoded).
      */
     public function __construct(
         public RelayFrameType $type,
@@ -81,6 +86,17 @@ final readonly class RelayFrame
             throw new InvalidArgumentException(sprintf(
                 'RelayFrame: "seq" must be a uint32 (0..0xFFFFFFFF), got %d.',
                 $seq,
+            ));
+        }
+
+        // One law, one number: the cap is FrameCodec's uint16 length-field
+        // limit, enforced here at construction so an oversized payload can
+        // never construct and only die later inside encode() (S-shared-037).
+        if (strlen($payload) > FrameCodec::MAX_PAYLOAD_LENGTH) {
+            throw new InvalidArgumentException(sprintf(
+                'RelayFrame: "payload" must not exceed %d bytes, got %d.',
+                FrameCodec::MAX_PAYLOAD_LENGTH,
+                strlen($payload),
             ));
         }
     }
