@@ -90,6 +90,18 @@ final class WebSocketHandshakeTest extends TestCase
         self::assertSame('', WebSocketHandshake::negotiatedSubprotocolEchoLine('bearer-chat', 'bearer'));
     }
 
+    public function testEchoLineRefusesEmptyChosenId(): void
+    {
+        // Hub strict-empty law (S-shared-044): an empty chosen id is refused
+        // explicitly, so the valueless 'Sec-WebSocket-Protocol: ' header can
+        // never be emitted — not even when the offer list carries an empty
+        // entry that trim() turns into ''.
+        self::assertSame('', WebSocketHandshake::negotiatedSubprotocolEchoLine('', ''));
+        self::assertSame('', WebSocketHandshake::negotiatedSubprotocolEchoLine('bearer,', ''));
+        self::assertSame('', WebSocketHandshake::negotiatedSubprotocolEchoLine(' ,', ''));
+        self::assertSame('', WebSocketHandshake::negotiatedSubprotocolEchoLine('a,,b', ''));
+    }
+
     public function testEchoLineShapeEqualsTheConst(): void
     {
         self::assertSame(

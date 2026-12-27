@@ -130,12 +130,20 @@ final class WebSocketHandshake
      * RFC 6455 §4.2.2 allows selecting AT MOST ONE offered protocol-id, and
      * §4.1 makes any selection the client did not offer a connection the
      * client must fail — so the chosen id must appear in the offer list.
+     * Hub strict-empty law: an empty chosen id is refused outright — the
+     * hub twin could never select it (bearer-only const comparison), and
+     * echoing '' would emit the valueless `Sec-WebSocket-Protocol: ` header
+     * whenever the offer list carries an empty entry (S-shared-044).
      *
      * @param string $clientOffers raw offer list ('' = absent)
-     * @param string $chosen       protocol-id to answer with
+     * @param string $chosen       protocol-id to answer with ('' = refuse)
      */
     public static function negotiatedSubprotocolEchoLine(string $clientOffers, string $chosen): string
     {
+        if ($chosen === '') {
+            return '';
+        }
+
         if ($clientOffers === '') {
             return '';
         }
