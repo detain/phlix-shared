@@ -16,6 +16,7 @@ use Phlix\Shared\Plugin\ManifestType;
 use Phlix\Shared\Plugin\ManifestValidationError;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use RuntimeException;
 
 #[CoversClass(\Phlix\Shared\Plugin\Manifest::class)]
@@ -33,6 +34,74 @@ final class ManifestTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Manifest root must be a JSON object');
         Manifest::fromJson('"a string"');
+    }
+
+    /**
+     * shared-012 (FUZZ-004): the old `!is_array()` guard let a JSON LIST
+     * root through — json_decode(..., true) turns '[1,2,3]' into a PHP
+     * array — and built a blank Manifest (empty name/version/type) whose
+     * only symptom was a pile of missing-required-field errors. The cure
+     * mirrors Jwt::decodeJsonObject's array_is_list refusal: a list root
+     * is a structural throw, exactly like the string root pinned above.
+     */
+    public function test_fromJson_throws_on_list_root(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Manifest root must be a JSON object, got a JSON array.');
+        Manifest::fromJson('[1,2,3]');
+    }
+
+    /**
+     * shared-012: the refusal is TOP-LEVEL only. A list as the value of a
+     * named member is ordinary manifest material (the events list) and
+     * must stay legal, so the array_is_list guard cannot over-reach.
+     */
+    public function test_fromJson_still_allows_lists_as_member_values(): void
+    {
+        $manifest = Manifest::fromJson('{"name":"phlix-plugin-x","events":["phlix.playback.started"]}');
+
+        $this->assertSame('phlix-plugin-x', $manifest->name);
+        $this->assertSame(['phlix.playback.started'], $manifest->events);
+    }
+
+    /**
+     * shared-012: deliberate divergence from the Jwt precedent. Jwt refuses
+     * the empty class too; here after an assoc decode '{}' and '[]' are the
+     * same PHP [], so a refusal could not tell an empty object root from an
+     * empty list, and an empty object root is a missing-required-fields
+     * report for the schema validator, not a structural throw. The empty
+     * class therefore stays with the validator.
+     */
+    public function test_fromJson_keeps_empty_roots_with_the_validator(): void
+    {
+        foreach (['{}', '[]'] as $json) {
+            $manifest = Manifest::fromJson($json);
+            $this->assertSame('', $manifest->name, "'{$json}' root must build, not throw");
+            $this->assertSame('', $manifest->version);
+            $this->assertSame([], $manifest->getRawData());
+        }
+    }
+
+    /**
+     * shared-027 (API-004): the removal promise on toArray() is pinned to a
+     * consumer this package cannot move — phlix-server's
+     * Phlix\Plugins\Repository\PluginRepository still calls it when upserting
+     * the installed-plugin row. The docblock must name that caller as the
+     * removal gate so no one schedules a removal version before the server
+     * migrates to getRawData(); this test reddens if the promise drifts back.
+     */
+    public function test_toArray_docblock_names_the_removal_gate_caller(): void
+    {
+        $docblock = (new ReflectionMethod(Manifest::class, 'toArray'))->getDocComment();
+
+        $this->assertIsString($docblock, 'toArray() must keep its docblock to carry the removal gate.');
+        $this->assertStringContainsString('@deprecated', $docblock);
+        $this->assertStringContainsString(
+            'PluginRepository',
+            $docblock,
+            'the removal gate must name the live server caller',
+        );
+        $this->assertStringContainsString('getRawData', $docblock, 'the docblock must point at the replacement');
     }
 
     public function test_fromArray_populates_readonly_props(): void

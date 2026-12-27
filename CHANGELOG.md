@@ -116,6 +116,26 @@ the cut ritual folds them verbatim into the next `## [x.y.z]` section.
 presence behind post-tag src/ work and the one-form shape of every entry
 under it.
 
+Changed: **contract** — `Manifest::fromJson()` now refuses a JSON list root
+(`'[1,2,3]'`) with the same structural `RuntimeException` as any other
+non-object root, mirroring the `Jwt::decodeJsonObject` precedent
+(`array_is_list` refusal, top-level only — lists as member values stay
+legal). Previously a list root passed the `!is_array()` guard and built a
+blank `Manifest` (empty `name`/`version`/`type`), mislabeled by the
+validator as missing required fields. The empty class (`'[]'`/`'{}'`) stays
+with the schema validator rather than throwing, since after an assoc decode
+both are the same PHP `[]` and an empty object root is a field report, not
+a structural failure. Manifests were never lists in practice, so cascade
+risk is low — but this is a stricter parse and this entry is its tag-note
+disclosure (shared-012 / S-shared-009).
+
+Changed: the `Manifest::toArray()` `@deprecated` promise no longer names a
+removal version. The method stays until `phlix-server`'s
+`Phlix\Plugins\Repository\PluginRepository` — the load-bearing caller that
+still feeds it the installed-plugin `manifest_json` stamp — migrates to
+`getRawData()`; that caller's migration is the removal gate (shared-027 /
+S-shared-009).
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

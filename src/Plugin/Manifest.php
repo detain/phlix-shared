@@ -111,7 +111,28 @@ class Manifest
      * Parse a JSON-encoded manifest. Throws when the payload cannot
      * become a {@see Manifest} at all.
      *
-     * @throws RuntimeException When the JSON is malformed or the decoded root is not an object.
+     * ## Stricter parse since the shared-012 cure (contract disclosure)
+     *
+     * A JSON **list** root (`'[1,2,3]'`) is now refused. It used to pass the
+     * `!is_array()` guard — an assoc decode turns a list into a PHP array —
+     * and silently build a blank `Manifest` with an empty `name`, `version`
+     * and `type`, which the validator then reported as a pile of missing
+     * required fields instead of what it actually is: the wrong shape. This
+     * mirrors the refusal in `Jwt::decodeJsonObject()`
+     * ({@see \Phlix\Shared\Security\Jwt}), the estate precedent for the same
+     * object/list confusion. Manifests were never lists in practice, so the
+     * cascade risk is low, but this is a stricter parse and is disclosed in
+     * the tag notes for the release that carries it.
+     *
+     * The refusal is **top-level only**: a list as the value of a named
+     * member (`"events": ["phlix.x"]`) is ordinary manifest material and
+     * stays legal. And the **empty class stays with the schema validator**
+     * rather than throwing — unlike `Jwt`, which refuses it: after an assoc
+     * decode `'{}'` and `'[]'` are the same PHP `[]`, so a refusal could not
+     * tell an empty object from an empty array, and an empty object root is
+     * a missing-required-fields report, not a structural failure.
+     *
+     * @throws RuntimeException When the JSON is malformed or the decoded root is not a JSON object mapping.
      */
     public static function fromJson(string $json): static
     {
@@ -129,6 +150,16 @@ class Manifest
         if (!is_array($decoded)) {
             throw new RuntimeException(
                 'Manifest root must be a JSON object, got ' . gettype($decoded) . '.',
+            );
+        }
+
+        // shared-012: a list root is the wrong shape, not a sparse manifest.
+        // `$decoded !== []` is the deliberate half of the Jwt::decodeJsonObject
+        // mirror — the empty array keeps falling through to the validator so
+        // an '{}' object root stays a field report (see the docblock above).
+        if ($decoded !== [] && array_is_list($decoded)) {
+            throw new RuntimeException(
+                'Manifest root must be a JSON object, got a JSON array.',
             );
         }
 
@@ -244,8 +275,14 @@ class Manifest
      * not reflected here.
      *
      * @deprecated since 0.12.0, use {@see self::getRawData()} instead.
-     *             This method is kept for caller compatibility and will
-     *             be removed in a future major version.
+     *             This method is kept for caller compatibility. Its removal
+     *             clock is pinned to a consumer this package cannot move:
+     *             `phlix-server`'s `Phlix\Plugins\Repository\PluginRepository`
+     *             still calls `toArray()` when it upserts the installed-plugin
+     *             row (its manifest_json stamp), so removal is gated on that
+     *             caller migrating to {@see self::getRawData()} — a server
+     *             ticket, tracked as shared-027. Until that migration lands
+     *             this method stays; do not schedule a removal version.
      *
      * @return array<string, mixed>
      */
