@@ -44,6 +44,19 @@ use Throwable;
  * ship, land `normalizeResetTime()` and keep an `@deprecated` alias to the
  * old name for roster hygiene.
  *
+ * BC window (S-shared-049, shared-087): this class is the canonical kernel
+ * and the OLD spelling of the package's exception-suffix convention —
+ * `QuotaExceededException` is the convention-shaped name, registered as a
+ * `class_alias` over this class in
+ * `src/Subtitle/Exception/QuotaExceededException.php` (Arr/SecretRedactor
+ * precedent; the shim is zero-cascade and this name stays the one
+ * `SubtitleSourceInterface` imports). REMOVAL MILESTONE: this old name is
+ * kept through the whole 0.x BC window and is removed no earlier than 1.0.0
+ * (next major), after a final estate census proves zero spellings of it in
+ * the wild; the aliased name then becomes the declared class. Both names
+ * are test-pinned in `tests/Subtitle/Exception/QuotaExceededTest.php`, so
+ * the deletion cannot ship silently.
+ *
  * @package Phlix\Shared\Subtitle\Exception
  * @since 0.42.0
  */

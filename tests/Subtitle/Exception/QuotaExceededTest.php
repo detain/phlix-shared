@@ -16,11 +16,39 @@ use Phlix\Shared\Subtitle\Exception\QuotaExceeded;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use RuntimeException;
 
+/**
+ * Pins for the quota exception and its convention-shaped alias.
+ *
+ * The behavior arms below cover the canonical kernel. The alias arms at the
+ * foot of the file prove what S-shared-049 (shared-087) promises: the
+ * Exception-suffixed name exists, resolves to this class, and routes
+ * construction byte-identically. The string-literal class references there
+ * are deliberate — the new name is created by `class_alias`, so PHPStan sees
+ * no symbol at that address and it must be addressed by string, not by
+ * import (the `tests/Arr/SecretRedactorTest.php` precedent law).
+ */
 #[CoversClass(\Phlix\Shared\Subtitle\Exception\QuotaExceeded::class)]
 final class QuotaExceededTest extends TestCase
 {
+    /**
+     * The convention-shaped FQCN added by the S-shared-049 class_alias shim.
+     *
+     * Only reachable as a string: the name exists via a class_alias()
+     * registration, so any class-string tag or literal-folded read at that
+     * address binds to a non-existent class. Reflection and construction
+     * consumers therefore read it through conventionName(), whose declared
+     * `string` return keeps it opaque until class_exists() narrows it back.
+     */
+    private const CONVENTION_NAME = 'Phlix\Shared\Subtitle\Exception\QuotaExceededException';
+
+    private function conventionName(): string
+    {
+        return self::CONVENTION_NAME;
+    }
+
     public function test_is_a_runtime_exception(): void
     {
         $this->assertInstanceOf(RuntimeException::class, new QuotaExceeded());
@@ -153,5 +181,54 @@ final class QuotaExceededTest extends TestCase
         $this->assertNull($e->getResetTimeUtc());
         $this->assertSame('Out of downloads.', $e->getMessage());
         $this->assertSame(0, $e->getDownloadsRemaining());
+    }
+
+    public function testTheConventionNameStillExists(): void
+    {
+        $this->assertTrue(
+            class_exists(self::CONVENTION_NAME),
+            'S-shared-049 promised Subtitle\Exception\QuotaExceededException exists via class_alias.'
+        );
+    }
+
+    public function testTheConventionNameResolvesToTheCanonicalClass(): void
+    {
+        $convention = $this->conventionName();
+        $this->assertNotSame(
+            QuotaExceeded::class,
+            $convention,
+            'The boundary must carry the aliased address, not the canonical name.'
+        );
+        if (!class_exists($convention)) {
+            $this->fail('The convention name must exist via the S-shared-049 class_alias shim.');
+        }
+
+        $this->assertSame(
+            QuotaExceeded::class,
+            (new ReflectionClass($convention))->getName(),
+            'The alias must name the canonical QuotaExceeded kernel, not a duplicate.'
+        );
+    }
+
+    public function testConstructionRoutesThroughTheConventionNameByteIdentically(): void
+    {
+        /** @var class-string<QuotaExceeded> $convention */
+        $convention = $this->conventionName();
+
+        $viaAlias = new $convention(
+            'Out of downloads.',
+            downloadsRemaining: 0,
+            resetTimeUtc: '2026-07-22T08:30:00+02:00',
+            code: 429,
+        );
+
+        $this->assertInstanceOf(QuotaExceeded::class, $viaAlias);
+        $this->assertSame('Out of downloads.', $viaAlias->getMessage());
+        $this->assertSame(0, $viaAlias->getDownloadsRemaining());
+        $this->assertSame('2026-07-22T06:30:00+00:00', $viaAlias->getResetTimeUtc());
+        $this->assertSame(429, $viaAlias->getCode());
+
+        // The reset-time degradation law is reachable through the alias exactly as before.
+        $this->assertNull((new $convention('x', resetTimeUtc: 'tomorrow'))->getResetTimeUtc());
     }
 }
