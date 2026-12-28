@@ -31,7 +31,7 @@ final class UpsertSyntaxTest extends TestCase
 
     protected function tearDown(): void
     {
-        UpsertSyntax::reset();
+        UpsertSyntax::resetForTesting();
     }
 
     /**
@@ -99,5 +99,21 @@ final class UpsertSyntaxTest extends TestCase
     public function testTheAliasVocabularyIsPinned(): void
     {
         self::assertSame('new_row', UpsertSyntax::ALIAS);
+    }
+
+    /**
+     * Arm-folding symmetry (shared-069): both rewrite arms fold case, so an
+     * uppercase alias declaration and an uppercase token reference are
+     * stripped/rewritten alike — the alias-strip arm's /i was never matched
+     * by the token arm, which left `AS NEW_ROW` gone while `NEW_ROW.col`
+     * survived as invalid MariaDB SQL.
+     */
+    public function testBothRewriteArmsFoldCaseSymmetrically(): void
+    {
+        $sql = "INSERT INTO t (a, b) VALUES (1, 2) AS NEW_ROW\n   ON DUPLICATE KEY UPDATE a = NEW_ROW.a";
+        $out = UpsertSyntax::rewrite($sql, false);
+        self::assertStringNotContainsString('NEW_ROW', $out);
+        self::assertStringNotContainsString('new_row', $out);
+        self::assertStringContainsString('a = VALUES(a)', $out);
     }
 }

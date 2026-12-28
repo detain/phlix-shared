@@ -32,6 +32,15 @@ namespace Phlix\Shared\Database;
  * for writes — would run whichever flavor the LAST connect() detected, and is
  * unsupported. Point all connections in a process at one engine.
  *
+ * ENGINE FLAP ON RECONNECT: the same process-global state means a reconnect
+ * that lands on a different engine (primary failover, a pool that rotated
+ * away from MariaDB, a server restarted onto a different flavor) re-detects
+ * the flavor at connect() and silently changes what {@see adapt()} emits for
+ * every later call. SQL adapted under the old flavor is stale for the new
+ * one. Call {@see adapt()} per statement at execution time — never memoize
+ * adapted SQL across a reconnect — so each statement is always rendered for
+ * the engine that will actually run it.
+ *
  * Provenance (v0.57 leg M-29): this is the hub class lifted as the estate
  * single copy — the server never grew a twin, so adoption makes hub
  * `Phlix\Hub\Common\Database\UpsertSyntax` a delegator and the server's
@@ -79,8 +88,15 @@ final class UpsertSyntax
         return self::$aliasSupported;
     }
 
-    /** Reset to the default (MySQL row-alias) flavor — for tests. */
-    public static function reset(): void
+    /**
+     * Reset to the default (MySQL row-alias) flavor — for tests.
+     *
+     * @internal Test-only seam, not part of the public contract; consumers
+     *           may call it from their own test suites only. Renamed from
+     *           reset() (shared-069) to carry the estate *ForTesting seam
+     *           law; test-only callers, disclose in tag notes.
+     */
+    public static function resetForTesting(): void
     {
         self::$aliasSupported = true;
     }
@@ -105,6 +121,6 @@ final class UpsertSyntax
         }
         $sql = (string) preg_replace('/\s+AS\s+' . self::ALIAS . '\b/i', '', $sql);
 
-        return (string) preg_replace('/\b' . self::ALIAS . '\.(\w+)/', 'VALUES($1)', $sql);
+        return (string) preg_replace('/\b' . self::ALIAS . '\.(\w+)/i', 'VALUES($1)', $sql);
     }
 }
