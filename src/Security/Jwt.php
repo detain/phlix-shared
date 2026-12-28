@@ -15,6 +15,7 @@ use InvalidArgumentException;
 use JsonException;
 
 use function array_is_list;
+use function count;
 use function explode;
 use function hash_equals;
 use function hash_hmac;
@@ -102,9 +103,7 @@ final class Jwt
 
         $headerEncoded = Base64Url::encode($headerJson);
         $payloadEncoded = Base64Url::encode($payloadJson);
-        $signature = Base64Url::encode(
-            hash_hmac('sha256', "{$headerEncoded}.{$payloadEncoded}", $secret, true),
-        );
+        $signature = self::hmac($headerEncoded, $payloadEncoded, $secret);
 
         return "{$headerEncoded}.{$payloadEncoded}.{$signature}";
     }
@@ -118,15 +117,29 @@ final class Jwt
      * with the fixed values is a no-op, and with any other value is a
      * programmer error rejected loudly at mint time.
      *
-     * @param array<string, mixed> $claims      The payload to serialize.
+     * An empty claim set is refused at mint (phlix-shared-064):
+     * `json_encode([])` is the LIST segment `[]`, which this class's own
+     * {@see self::verify()} rejects as `malformed`, so a `create([])` token
+     * was always dead on arrival — refusing it here names the error where it
+     * is made. Stricter mint only: no token minted before this refusal
+     * changes its verify outcome, because none could exist.
+     *
+     * @param array<string, mixed> $claims      The payload to serialize; must not be empty.
      * @param string               $secret      HMAC secret, at least 32 bytes.
      * @param array<string, mixed>|null $extraHeader Additional header members.
      *
-     * @throws InvalidArgumentException On a short secret or an alg/typ override attempt.
+     * @throws InvalidArgumentException On a short secret, an empty claim set, or an alg/typ override attempt.
      * @throws JsonException              When claims/extra-header cannot be serialized.
      */
     public static function create(array $claims, string $secret, ?array $extraHeader = null): string
     {
+        if ($claims === []) {
+            throw new InvalidArgumentException(
+                'Jwt::create() cannot mint an empty claim set: json_encode([]) is the LIST segment'
+                . ' "[]", which Jwt::verify() refuses as malformed (phlix-shared-064).',
+            );
+        }
+
         /** @var array<string, mixed> $header */
         $header = ['alg' => self::ALGORITHM, 'typ' => self::TYPE];
 
@@ -186,9 +199,7 @@ final class Jwt
             }
         }
 
-        $expectedSignature = Base64Url::encode(
-            hash_hmac('sha256', "{$headerEncoded}.{$payloadEncoded}", $secret, true),
-        );
+        $expectedSignature = self::hmac($headerEncoded, $payloadEncoded, $secret);
         if (!hash_equals($expectedSignature, $signature)) {
             throw JwtException::signatureMismatch();
         }
@@ -231,10 +242,12 @@ final class Jwt
      * `array_is_list()` refuses both shapes. It also refuses every segment
      * whose assoc decode collapses to the empty array, which is deliberate:
      * after `json_decode(..., true)` the JSON texts `{}` and `[]` are
-     * indistinguishable, this mint serializes empty claims to the LIST form
-     * anyway (`json_encode([])` is `[]`, never `{}`), and no consumer here
-     * can use an `alg`-less header or a principal-less claim set — so the
-     * whole empty class is `malformed` rather than silently survivable.
+     * indistinguishable, and no consumer here can use an `alg`-less header
+     * or a principal-less claim set — so the whole empty class is
+     * `malformed` rather than silently survivable. The mint side honors the
+     * same law: {@see self::create()} refuses `$claims === []` outright
+     * (phlix-shared-064), so this codec never serializes the `[]` spelling
+     * this arm refuses.
      * The ban is top-level only: a list as the VALUE of a named member
      * (`{"scope":["read","write"]}`) is ordinary claim material and stays
      * legal.
@@ -256,6 +269,22 @@ final class Jwt
         }
 
         return $decoded;
+    }
+
+    /**
+     * The estate's single signing-input law: HMAC-SHA256 over the dotted
+     * base64url segment pair, raw-binary, re-encoded base64url.
+     *
+     * sign() and verify() must agree byte-for-byte on this expression or
+     * every honest token dies at the seam — so it lives here once
+     * (phlix-shared-020) and a future edit to one arm can no longer silently
+     * invalidate what the other validates.
+     */
+    private static function hmac(string $headerEncoded, string $payloadEncoded, string $secret): string
+    {
+        return Base64Url::encode(
+            hash_hmac('sha256', "{$headerEncoded}.{$payloadEncoded}", $secret, true),
+        );
     }
 
     /**

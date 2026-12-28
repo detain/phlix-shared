@@ -341,8 +341,8 @@ final class JwtTest extends TestCase
         // refuses the whole class. Pre-fix arms: the `{}` header died as the
         // lying `alg-unexpected` label; both empty payloads verified (honest
         // HMAC) and yielded the accepted-but-claimless shape this step
-        // removes. Jwt::create([]) mints the `[]` spelling itself —
-        // `json_encode([])` is `[]`, never `{}` — so no honest mint of this
+        // removes. Jwt::create([]) is refused at mint (phlix-shared-064), and
+        // `json_encode([])` is `[]` — never `{}` — so no honest mint of this
         // codec ever produced a segment these arms used to accept.
         $cases = [
             'empty-object header'  => ['{}', '{"sub":"x"}'],
@@ -428,6 +428,28 @@ final class JwtTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         Jwt::create(['sub' => 'x'], 'tooshort');
+    }
+
+    public function testCreateRefusesEmptyClaimsAtMint(): void
+    {
+        // phlix-shared-064: json_encode([]) is the LIST segment "[]", which
+        // this class's own verify() rejects as malformed, so a create([])
+        // token was dead on arrival — the mint now names the error where it
+        // is made. Stricter mint only (NOTE:contract): no token minted before
+        // this refusal changes its verify outcome, because none could exist.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cannot mint an empty claim set');
+        Jwt::create([], self::SECRET);
+    }
+
+    public function testEmptyClaimsRefusalPrecedesTheSecretFloorArm(): void
+    {
+        // Both mint refusals are InvalidArgumentException, and the claim-shape
+        // error is the more specific one — an empty set with a short secret
+        // must still name the empty claim set, not the floor.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cannot mint an empty claim set');
+        Jwt::create([], 'tooshort');
     }
 
     public function testVerifyAlsoEnforcesTheSecretFloorBeforeAnyCrypto(): void

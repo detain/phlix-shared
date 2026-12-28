@@ -167,6 +167,17 @@ dropped all 44 `ReflectionMethod/Property::setAccessible(true)` calls: no-ops
 since PHP 8.1, deprecated in 8.5, and reflection has accessed everything
 regardless of visibility since 8.1, so the calls carried no behavior.
 
+Changed: **contract** — `Jwt::create()` now refuses an empty claim set at
+mint with `InvalidArgumentException`. `json_encode([])` is the LIST segment
+`[]`, which this class's own `Jwt::verify()` rejects as `malformed`
+(phlix-shared-031), so a `create([])` token was always dead on arrival and
+the error surfaced only at the next verify. **Stricter mint only:** no token
+minted before this refusal changes its verify outcome — none could exist —
+which is this step's NOTE:contract tag disclosure (shared-064 /
+S-shared-014). The same landing folds the signing-input assembly into one
+private helper shared by `sign()` and `verify()` (shared-020): zero wire
+change, the frozen vectors stay byte-ident.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,
