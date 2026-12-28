@@ -35,21 +35,23 @@ namespace Phlix\Shared\Database;
  * adjudicated wire-behavior change — deliberately NOT what the accessors
  * do. The families:
  *
- * - STRICT (`str`/`nullableStr`/`int`/`nullableInt`): the PHP type must
- *   already match; anything else (including a numeric string) takes the
- *   default. Matches `(bool)`-free `is_string`/`is_int` ternaries.
+ * - STRICT (`str`/`nullableStrictString`, shimmed `nullableStr`/`int`/`nullableInt`):
+ *   the PHP type must already match; anything else (including a numeric
+ *   string) takes the default. Matches `(bool)`-free `is_string`/`is_int`
+ *   ternaries.
  * - NUMERIC (`intFromNumeric`/`nullableIntFromNumeric`/
  *   `floatFromNumeric`): `is_numeric` gate, then `(int)`/`(float)` cast.
  *   For drivers/modes that deliver INT/DECIMAL columns as strings.
- * - SCALAR-CAST (`stringFromScalar`/`nullableStringFromScalar`): any
- *   string/int/float/bool value casts to string; arrays/objects take
- *   the default (or `''` under the nullable form, mirroring the legacy
+ * - SCALAR-CAST (`stringFromScalar`/`nullableScalarStringOrEmpty`,
+ *   shimmed `nullableStringFromScalar`): any string/int/float/bool value
+ *   casts to string; arrays/objects take the default (or `''` under the
+ *   nullable SCALAR-CAST form, mirroring the legacy
  *   `WatchHistoryRow::asString()` contract).
- * - NULLABLE SCALAR STRING (`nullableScalarStr`): SQL NULL or a missing
- *   key → null; a NON-SCALAR value → null as well (unlike the nullable
- *   SCALAR-CAST form, where a non-scalar becomes `''`); scalars cast to
- *   their `(string)` form — the legacy `ScanJobRepository::nullableString()`
- *   vocabulary.
+ * - NULLABLE SCALAR STRING (`nullableScalarStringOrNull`, shimmed
+ *   `nullableScalarStr`): SQL NULL or a missing key → null; a NON-SCALAR
+ *   value → null as well (unlike the nullable SCALAR-CAST form, where a
+ *   non-scalar becomes `''`); scalars cast to their `(string)` form — the
+ *   legacy `ScanJobRepository::nullableString()` vocabulary.
  * - TRUTHY CAST (`boolFromCast`): the raw `(bool)` cast with an explicit
  *   default for the missing/NULL case — beware: `(bool)"0"` is false but
  *   `(bool)"false"` is true, which is exactly why the cast mode is named
@@ -63,6 +65,37 @@ namespace Phlix\Shared\Database;
  *   non-strings and parser rejections hydrate NULL; `\DateTimeInterface`
  *   converts preserving instant/microseconds/timezone; a mutable
  *   `\DateTime` returns by identity.
+ *
+ * **The three-way nullable-string selection hazard (shared-073 /
+ * S-shared-045).** `nullableStr`, `nullableStringFromScalar` and
+ * `nullableScalarStr` are three honest contracts whose NAMES do not say
+ * which value shapes collapse to null and which collapse to `''`, so
+ * picking the wrong one is a silent narrow/loosen drift. This table is
+ * the selection law. Each reader also ships under an INTENT-NAMED alias
+ * that says what it does; the alias is canonical and the old spelling is
+ * an `@internal` shim onto it (new cohorts write against the alias, the
+ * pinned vocabularies keep working, the tag roll costs nothing, and
+ * deleting the old spellings is a later adjudicated cut under BC law).
+ *
+ * | value shape            | nullableStrictString | nullableScalarStringOrEmpty | nullableScalarStringOrNull |
+ * |------------------------|----------------------|-----------------------------|----------------------------|
+ * | missing key / NULL     | null                 | null                        | null                       |
+ * | real string            | pass                 | pass                        | pass                       |
+ * | int / float / bool     | null                 | `(string)` cast             | `(string)` cast            |
+ * | array / object         | null                 | `''`                        | null                       |
+ *
+ * The three alias pairs (`old @internal shim` → `canonical intent name`):
+ * `nullableStr()` → `nullableStrictString()`,
+ * `nullableStringFromScalar()` → `nullableScalarStringOrEmpty()`,
+ * `nullableScalarStr()` → `nullableScalarStringOrNull()`.
+ *
+ * Read the last two columns as the whole difference: only the STRICT
+ * member refuses to cast a scalar, and the two cast members differ
+ * solely in what a NON-SCALAR becomes — `''` for the `WatchHistoryRow`
+ * vocabulary, null for the `ScanJobRepository` vocabulary. The three
+ * collapse outcomes are pinned vocabularies, never harmonized (the E-09
+ * no-harmonization law above), which is why the aliases encode the
+ * collapse value in the name instead of unifying the family.
  *
  * Lifted verbatim from the server tree (src/Common/Util/RowMap.php,
  * the E-09 substrate with its eight adjudicated keeps honored in the
@@ -153,14 +186,38 @@ final class RowMap
      * STRICT nullable string column: only an actual `string` value
      * passes; everything else hydrates to null.
      *
+     * The intent-named canonical form of the legacy `nullableStr()`
+     * spelling (shared-073 / S-shared-045): the name says WHICH gate is
+     * applied — a strict `is_string` check, so an `int` column value
+     * hydrates to null rather than to `"5"`. That makes this the only one
+     * of the three nullable-string readers that never casts; see the
+     * class-head comparison table for the sibling pair that does.
+     *
+     * @param array<string, mixed> $row
+     * @since 0.59.0 (wave 5 E-09 lineage); intent-named alias minted by
+     *        S-shared-045 over the behavior banked as `nullableStr()`
+     */
+    public static function nullableStrictString(array $row, string $col): ?string
+    {
+        /** @var mixed $value */
+        $value = $row[$col] ?? null;
+        return is_string($value) ? $value : null;
+    }
+
+    /**
+     * @internal Legacy spelling of {@see self::nullableStrictString()},
+     *           kept as a zero-cost shim so every pinned call site keeps
+     *           working while new cohorts adopt the intent-named alias
+     *           (shared-073 / S-shared-045). DELETION is a later,
+     *           separately-adjudicated cut under the package's BC law,
+     *           not this step's.
+     *
      * @param array<string, mixed> $row
      * @since 0.59.0 (wave 5 E-09 lineage)
      */
     public static function nullableStr(array $row, string $col): ?string
     {
-        /** @var mixed $value */
-        $value = $row[$col] ?? null;
-        return is_string($value) ? $value : null;
+        return self::nullableStrictString($row, $col);
     }
 
     /**
@@ -256,16 +313,25 @@ final class RowMap
     }
 
     /**
-     * Scalar-cast nullable string column: an actual SQL NULL (or a
-     * missing key) hydrates to null; every other value follows
-     * {@see self::stringFromScalar()} with an empty-string default —
-     * the legacy `WatchHistoryRow::nullableString()` contract, where a
-     * non-scalar value becomes `''` rather than null.
+     * Scalar-cast nullable string column whose NON-SCALAR collapses to
+     * `''`: an actual SQL NULL (or a missing key) hydrates to null; every
+     * other value follows {@see self::stringFromScalar()} with an
+     * empty-string default — the legacy `WatchHistoryRow::nullableString()`
+     * contract, where a non-scalar value becomes `''` rather than null.
+     *
+     * The intent-named canonical form of the legacy
+     * `nullableStringFromScalar()` spelling (shared-073 / S-shared-045):
+     * the `OrEmpty` tail names the collapse value that distinguishes this
+     * reader from {@see self::nullableScalarStringOrNull()}, which shares
+     * its cast arm and differs only in what a non-scalar becomes. See the
+     * class-head comparison table.
      *
      * @param array<string, mixed> $row
-     * @since 0.59.0 (wave 5 E-09 lineage)
+     * @since 0.59.0 (wave 5 E-09 lineage); intent-named alias minted by
+     *        S-shared-045 over the behavior banked as
+     *        `nullableStringFromScalar()`
      */
-    public static function nullableStringFromScalar(array $row, string $col): ?string
+    public static function nullableScalarStringOrEmpty(array $row, string $col): ?string
     {
         /** @var mixed $value */
         $value = $row[$col] ?? null;
@@ -276,24 +342,47 @@ final class RowMap
     }
 
     /**
-     * Nullable scalar-cast string column: an actual SQL NULL (or a
-     * missing key) hydrates to null and a NON-SCALAR value (array,
-     * object, resource) hydrates to null as well; every scalar casts to
-     * its `(string)` form (`true` → `"1"`, `false` → `""`, `7.9` →
-     * `"7.9"`). Lifted byte-identically from the legacy
-     * `ScanJobRepository::nullableString()` helper (E-09 cohort 4).
-     *
-     * This is NOT {@see self::nullableStringFromScalar()}, which shares
-     * the helper's NAME but not its vocabulary: there a non-scalar
-     * collapses to `''` (the `WatchHistoryRow` contract); here it
-     * collapses to null. The two spellings coexist as pinned legacy
-     * vocabularies — a migration cohort picks per column by provenance,
-     * and outputs are never silently harmonized between them.
+     * @internal Legacy spelling of
+     *           {@see self::nullableScalarStringOrEmpty()}, kept as a
+     *           zero-cost shim so every pinned call site keeps working
+     *           while new cohorts adopt the intent-named alias
+     *           (shared-073 / S-shared-045). DELETION is a later,
+     *           separately-adjudicated cut under the package's BC law,
+     *           not this step's.
      *
      * @param array<string, mixed> $row
-     * @since 0.59.0 (E-09 cohort 4 lineage; ScanJobRepository extraction)
+     * @since 0.59.0 (wave 5 E-09 lineage)
      */
-    public static function nullableScalarStr(array $row, string $col): ?string
+    public static function nullableStringFromScalar(array $row, string $col): ?string
+    {
+        return self::nullableScalarStringOrEmpty($row, $col);
+    }
+
+    /**
+     * Scalar-cast nullable string column whose NON-SCALAR collapses to
+     * null: an actual SQL NULL (or a missing key) hydrates to null and a
+     * NON-SCALAR value (array, object, resource) hydrates to null as well
+     * (unlike the nullable SCALAR-CAST form, where a non-scalar becomes
+     * `''`); every scalar casts to its `(string)` form (`true` → `"1"`,
+     * `false` → `""`, `7.9` → `"7.9"`). Lifted byte-identically from the
+     * legacy `ScanJobRepository::nullableString()` helper (E-09 cohort 4).
+     *
+     * The intent-named canonical form of the legacy `nullableScalarStr()`
+     * spelling (shared-073 / S-shared-045): the `OrNull` tail names the
+     * collapse value that distinguishes this reader from
+     * {@see self::nullableScalarStringOrEmpty()}, which shares its cast
+     * arm. This is NOT that sibling: there a non-scalar collapses to `''`
+     * (the `WatchHistoryRow` contract); here it collapses to null. The two
+     * spellings coexist as pinned legacy vocabularies — a migration cohort
+     * picks per column by provenance, and outputs are never silently
+     * harmonized between them.
+     *
+     * @param array<string, mixed> $row
+     * @since 0.59.0 (E-09 cohort 4 lineage; ScanJobRepository extraction);
+     *        intent-named alias minted by S-shared-045 over the behavior
+     *        banked as `nullableScalarStr()`
+     */
+    public static function nullableScalarStringOrNull(array $row, string $col): ?string
     {
         /** @var mixed $value */
         $value = $row[$col] ?? null;
@@ -302,6 +391,23 @@ final class RowMap
         }
 
         return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * @internal Legacy spelling of
+     *           {@see self::nullableScalarStringOrNull()}, kept as a
+     *           zero-cost shim so every pinned call site keeps working
+     *           while new cohorts adopt the intent-named alias
+     *           (shared-073 / S-shared-045). DELETION is a later,
+     *           separately-adjudicated cut under the package's BC law,
+     *           not this step's.
+     *
+     * @param array<string, mixed> $row
+     * @since 0.59.0 (E-09 cohort 4 lineage; ScanJobRepository extraction)
+     */
+    public static function nullableScalarStr(array $row, string $col): ?string
+    {
+        return self::nullableScalarStringOrNull($row, $col);
     }
 
     /**
