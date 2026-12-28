@@ -229,6 +229,21 @@ final class TrustedProxyResolverTest extends TestCase
             // S-shared-038 (shared-054): spelling variants canonicalize first.
             ['2001:0DB8:0:0:0:0:0:1', '2001:db8::/32', true],
             ['2001:0DB8::1', '2001:db8::1', true],
+            // S-shared-038 fix round 1 (r1 major): a v4-mapped RANGE keeps its
+            // IPv6-scale semantics — the canonical RFC 4291 §2.5.5.2 block must
+            // trust the mapped space, not collapse to a 4-byte subnet whose /96
+            // trips the v4 bounds guard and silently matches nothing.
+            ['::ffff:10.0.0.5', '::ffff:0:0/96', true],
+            ['::ffff:10.0.0.5', '::ffff:10.0.0.0/120', true],
+            ['::ffff:11.0.0.5', '::ffff:10.0.0.0/120', false],
+            ['::ffff:1.2.3.4', '::/0', true],
+            // Cross-family: a v4 address against a mapped subnet re-bases the
+            // prefix to v4 scale (mapped compares as v4 in both directions).
+            ['10.0.0.5', '::ffff:0:0/96', true],
+            ['10.0.0.5', '::ffff:10.0.0.0/120', true],
+            ['10.0.0.5', '::ffff:0:0/64', false],
+            // A genuine v6 address is NOT in the mapped block.
+            ['2001:db8::1', '::ffff:0:0/96', false],
         ];
     }
 

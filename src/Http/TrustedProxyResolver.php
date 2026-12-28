@@ -217,33 +217,52 @@ final class TrustedProxyResolver
         if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
             return null;
         }
-        return self::canonicalize($ip) ?? $ip;
+        $canon = self::canonicalize($ip);
+        return $canon !== null ? $canon[0] : $ip;
     }
 
     /**
-     * Canonical spelling of a well-formed IP: the `inet_pton()`/`inet_ntop()`
-     * round-trip, with v4-mapped IPv6 (`::ffff/a.b.c.d`, RFC 4291 §2.5.5)
-     * collapsed to its embedded IPv4 address (shared-054). Returns null for any
-     * value `inet_pton()` refuses — callers that have already passed the
-     * `filter_var()` gate never hit that arm; it exists for `ipMatches()`'
-     * unvalidated inputs.
+     * Canonical spelling of a well-formed IP plus its raw `inet_pton()` bytes.
+     * The round-trip collapses v4-mapped IPv6 (`::ffff/a.b.c.d`, RFC 4291
+     * §2.5.5) to its embedded IPv4 address (shared-054); the raw bytes — the
+     * family-carrying form the collapse is computed from — are handed back
+     * alongside it so `ipMatches()` never re-parses what was already decoded
+     * (r1 minor). Returns null for any value `inet_pton()` refuses — callers
+     * that have already passed the `filter_var()` gate never hit that arm; it
+     * exists for `ipMatches()`' unvalidated inputs.
+     *
+     * @return array{0: string, 1: string}|null [canonical spelling, raw pton bytes]
      */
-    private static function canonicalize(string $ip): ?string
+    private static function canonicalize(string $ip): ?array
     {
         $bin = @inet_pton($ip);
         if ($bin === false) {
             return null;
         }
-        // v4-mapped: ten NUL bytes + 0xFF 0xFF, then the embedded v4 quad.
-        $isV4Mapped = strlen($bin) === 16
+        $mapped = self::isV4MappedBin($bin) ? inet_ntop(substr($bin, 12, 4)) : false;
+        $canonical = $mapped !== false ? $mapped : inet_ntop($bin);
+        return $canonical === false ? null : [$canonical, $bin];
+    }
+
+    /**
+     * Whether raw `inet_pton()` bytes are a v4-mapped IPv6 address: ten NUL
+     * bytes + 0xFF 0xFF, then the embedded v4 quad (RFC 4291 §2.5.5.2).
+     */
+    private static function isV4MappedBin(string $bin): bool
+    {
+        return strlen($bin) === 16
             && substr($bin, 0, 10) === str_repeat("\x00", 10)
             && substr($bin, 10, 2) === "\xff\xff";
-        if ($isV4Mapped) {
-            $mapped = inet_ntop(substr($bin, 12, 4));
-            return $mapped === false ? null : $mapped;
-        }
-        $canonical = inet_ntop($bin);
-        return $canonical === false ? null : $canonical;
+    }
+
+    /**
+     * The bytes an address compares as once v4-mapped spellings collapse to
+     * their embedded quad (shared-054): the 4-byte quad for a mapped v6 form,
+     * the raw bytes unchanged for pure v4 and pure v6.
+     */
+    private static function collapseBin(string $bin): string
+    {
+        return self::isV4MappedBin($bin) ? substr($bin, 12, 4) : $bin;
     }
 
     /**
@@ -269,6 +288,17 @@ final class TrustedProxyResolver
      * to the historical raw string-equality arm for exact-match ranges, so a
      * malformed range only ever matches its identical literal.
      *
+     * The CIDR comparison space is decided by the SUBNET's raw family, never by
+     * the collapsed spelling (r1 major): the mapped block written in its
+     * canonical RFC 4291 §2.5.5.2 form (`::ffff:0:0/96`, or any mapped subnet
+     * with `bits >= 96`) is v4 semantics carried at IPv6 scale, so its prefix
+     * is re-based by −96 and matched against the address's embedded quad —
+     * collapsing the subnet to 4 bytes while `bits` stayed IPv6-scale tripped
+     * the bounds guard and silently trusted NOTHING for an estate host that
+     * configured it. A v4 subnet still takes the collapsed address (mapped
+     * compares as v4), and a pure-v6 or shallow-mapped subnet (`bits < 96`)
+     * compares raw bytes, exactly as the pre-canonicalization twins did.
+     *
      * @param string $ip    A candidate IP address.
      * @param string $range An exact IP or a `subnet/bits` CIDR range.
      */
@@ -285,7 +315,7 @@ final class TrustedProxyResolver
             $ipCanon = self::canonicalize($ip);
             $rangeCanon = self::canonicalize($range);
             if ($ipCanon !== null && $rangeCanon !== null) {
-                return $ipCanon === $rangeCanon;
+                return $ipCanon[0] === $rangeCanon[0];
             }
             return $ip === $range;
         }
@@ -303,20 +333,44 @@ final class TrustedProxyResolver
             return false;
         }
 
-        $ipBin = inet_pton($ipCanon);
-        $subnetBin = inet_pton($subnetCanon);
-        if ($ipBin === false || $subnetBin === false) {
+        // Consume the raw pton bytes canonicalize() already decoded (r1 minor:
+        // re-parsing the collapsed string is what threw the family away).
+        $ipBin = $ipCanon[1];
+        $subnetBin = $subnetCanon[1];
+
+        // The prefix is IPv6-scale or v4-scale according to the subnet as
+        // written, so `::ffff:0:0/96` is in bounds and `10.0.0.0/96` is not.
+        $maxBits = strlen($subnetBin) * 8;
+        if ($bits < 0 || $bits > $maxBits) {
             return false;
         }
+
+        // Mapped subnet at IPv6 scale: re-base the prefix into v4 semantics.
+        if ($bits >= 96 && self::isV4MappedBin($subnetBin)) {
+            $ipQuad = self::collapseBin($ipBin);
+            return strlen($ipQuad) === 4
+                && self::prefixMatch($ipQuad, substr($subnetBin, 12, 4), $bits - 96);
+        }
+
+        if ($maxBits === 32) {
+            // v4 range: a mapped address compares as its embedded quad.
+            $ipBin = self::collapseBin($ipBin);
+        }
+
         // Different address families (4 vs 16 bytes) never match.
         if (strlen($ipBin) !== strlen($subnetBin)) {
             return false;
         }
 
-        $maxBits = strlen($ipBin) * 8;
-        if ($bits < 0 || $bits > $maxBits) {
-            return false;
-        }
+        return self::prefixMatch($ipBin, $subnetBin, $bits);
+    }
+
+    /**
+     * Whether two same-family raw address bytes share their first `$bits` bits.
+     * `$bits` must be within `[0, strlen($subnetBin) * 8]`.
+     */
+    private static function prefixMatch(string $ipBin, string $subnetBin, int $bits): bool
+    {
         if ($bits === 0) {
             return true;
         }
