@@ -142,6 +142,48 @@ final class TrustedProxyResolverTest extends TestCase
         );
     }
 
+    /**
+     * S-shared-038 (shared-054): every resolved address is the `inet_pton()`
+     * round-trip, so spelling variants of one client land in ONE rate-limit
+     * bucket instead of one bucket per spelling.
+     */
+    public function testIpv6SpellingVariantsCanonicalizeToOneAddress(): void
+    {
+        $resolver = new TrustedProxyResolver();
+
+        self::assertSame(
+            '2001:db8::42',
+            $resolver->resolve('127.0.0.1', '2001:0DB8:0000:0000:0000:0000:0000:0042', null),
+        );
+        self::assertSame(
+            '2001:db8::42',
+            $resolver->resolve('127.0.0.1', '2001:db8:0:0:0:0:0:42', null),
+        );
+    }
+
+    /**
+     * S-shared-038 (shared-054): a v4-mapped `::ffff:a.b.c.d` client compares
+     * as its embedded IPv4 — here it canonicalizes to the dotted quad, and a
+     * v4-mapped LOOPBACK peer is trusted (the mapped-chain miss the finding
+     * names) instead of failing the family compare.
+     */
+    public function testV4MappedAddressesCompareAsIpv4(): void
+    {
+        $resolver = new TrustedProxyResolver();
+
+        // Mapped client spelling canonicalizes to v4.
+        self::assertSame(
+            '203.0.113.9',
+            $resolver->resolve('127.0.0.1', '::ffff:203.0.113.9', null),
+        );
+
+        // Mapped loopback peer is trusted: the XFF walk runs.
+        self::assertSame(
+            '203.0.113.7',
+            $resolver->resolve('::ffff:127.0.0.1', '203.0.113.7', null),
+        );
+    }
+
     public function testCustomCidrTrustedProxy(): void
     {
         $resolver = new TrustedProxyResolver(['192.168.10.0/24']);
@@ -180,6 +222,13 @@ final class TrustedProxyResolverTest extends TestCase
             ['::1', '10.0.0.0/8', false],
             // Malformed range -> no match.
             ['10.0.0.1', '10.0.0.0/notaninteger', false],
+            // S-shared-038 (shared-054): v4-mapped ::ffff:a.b.c.d compares as v4.
+            ['::ffff:10.0.0.5', '10.0.0.0/8', true],
+            ['::ffff:11.0.0.5', '10.0.0.0/8', false],
+            ['127.0.0.1', '::ffff:127.0.0.1', true],
+            // S-shared-038 (shared-054): spelling variants canonicalize first.
+            ['2001:0DB8:0:0:0:0:0:1', '2001:db8::/32', true],
+            ['2001:0DB8::1', '2001:db8::1', true],
         ];
     }
 
@@ -214,6 +263,53 @@ final class TrustedProxyResolverTest extends TestCase
         try {
             self::assertSame(
                 ['10.0.0.0/8', '192.168.0.0/16'],
+                TrustedProxyResolver::configuredProxies(),
+            );
+        } finally {
+            if ($saved === false) {
+                putenv('TRUSTED_PROXIES');
+            } else {
+                putenv('TRUSTED_PROXIES=' . $saved);
+            }
+        }
+    }
+
+    /**
+     * S-shared-038 (shared-074): the knob is read through EnvConfig, whose
+     * empty-vs-unset law treats a SET-BUT-EMPTY `TRUSTED_PROXIES=""` exactly
+     * like an unset one — the loopback default, never an empty trust list
+     * (which would trust nothing at all and silently change proxy posture).
+     */
+    public function testConfiguredProxiesTreatsEmptyEnvAsUnset(): void
+    {
+        $saved = getenv('TRUSTED_PROXIES');
+        putenv('TRUSTED_PROXIES=');
+
+        try {
+            self::assertSame(
+                TrustedProxyResolver::DEFAULT_TRUSTED_PROXIES,
+                TrustedProxyResolver::configuredProxies(),
+            );
+        } finally {
+            if ($saved === false) {
+                putenv('TRUSTED_PROXIES');
+            } else {
+                putenv('TRUSTED_PROXIES=' . $saved);
+            }
+        }
+    }
+
+    /**
+     * S-shared-038 (shared-074): whitespace-only is empty too (the trim law).
+     */
+    public function testConfiguredProxiesTreatsWhitespaceEnvAsUnset(): void
+    {
+        $saved = getenv('TRUSTED_PROXIES');
+        putenv('TRUSTED_PROXIES=   ');
+
+        try {
+            self::assertSame(
+                TrustedProxyResolver::DEFAULT_TRUSTED_PROXIES,
                 TrustedProxyResolver::configuredProxies(),
             );
         } finally {

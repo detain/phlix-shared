@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Http;
 
+use Phlix\Shared\Support\EnvConfig;
+
 /**
  * Trusted-proxy-aware client-IP resolver (SV-4.15 HIGH fix) — v0.57 leg 0.10 M-19.
  *
@@ -20,6 +22,15 @@ namespace Phlix\Shared\Http;
  * namespace/prose and one psalm suppression line (the hub's, kept here), so
  * both hosts' observable behavior is pinned by construction; their suites are
  * byte-ident apart from the namespace and port as one shared characterization.
+ *
+ * Since S-shared-038 this copy is AHEAD of the twins on two points
+ * (findings shared-054, shared-074): every resolved address and every
+ * `ipMatches()` comparison is canonicalized through an `inet_pton()`
+ * round-trip (v4-mapped `::ffff:a.b.c.d` compares as its embedded IPv4),
+ * and the `TRUSTED_PROXIES` knob is read through {@see EnvConfig}. Canonical
+ * spellings behave exactly as before — the change is on exotic spellings only
+ * — so the twins' characterization stays green; the server/hub proxy posture
+ * note lands with the consumer adoption wave that adopts THIS file.
  *
  * Every IP-keyed rate limiter (register / refresh / jwks / WebAuthn IP-fallback /
  * WS-connect) needs the REAL client address, not one an attacker can forge. The
@@ -104,12 +115,17 @@ final class TrustedProxyResolver
      * comma-separated list of IPs/CIDRs, or {@see DEFAULT_TRUSTED_PROXIES} when the
      * env is unset/empty. Also consumed by `config/server.php` for introspection.
      *
+     * The read goes through {@see EnvConfig::nullableText()} — the package's env
+     * law (shared-074) — whose empty-vs-unset posture matches the old hand-rolled
+     * `getenv()` gate byte for byte: unset, `false` or empty (after trim) means
+     * "not configured" and falls to the default.
+     *
      * @return list<string>
      */
     public static function configuredProxies(): array
     {
-        $raw = getenv('TRUSTED_PROXIES');
-        if (!is_string($raw) || trim($raw) === '') {
+        $raw = EnvConfig::nullableText('TRUSTED_PROXIES');
+        if ($raw === null || trim($raw) === '') {
             return self::DEFAULT_TRUSTED_PROXIES;
         }
         $parts = array_values(array_filter(
@@ -187,12 +203,47 @@ final class TrustedProxyResolver
     }
 
     /**
-     * Return `$ip` when it is a well-formed IPv4/IPv6 address, else null.
+     * Return `$ip` as its canonical form when it is a well-formed IPv4/IPv6
+     * address, else null (shared-054). The canonical form is the `inet_pton()`
+     * round-trip (`inet_ntop(inet_pton($ip))`), so every spelling of one address
+     * yields one string — `2001:0DB8::0042` and `2001:db8:0:0:0:0:0:42` both
+     * become `2001:db8::42` and land in the same rate-limit bucket — and a
+     * v4-mapped `::ffff:a.b.c.d` becomes its embedded dotted quad, which is what
+     * makes it compare as v4 everywhere downstream.
      */
     private static function validateIp(string $ip): ?string
     {
         $ip = trim($ip);
-        return filter_var($ip, FILTER_VALIDATE_IP) !== false ? $ip : null;
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+        return self::canonicalize($ip) ?? $ip;
+    }
+
+    /**
+     * Canonical spelling of a well-formed IP: the `inet_pton()`/`inet_ntop()`
+     * round-trip, with v4-mapped IPv6 (`::ffff/a.b.c.d`, RFC 4291 §2.5.5)
+     * collapsed to its embedded IPv4 address (shared-054). Returns null for any
+     * value `inet_pton()` refuses — callers that have already passed the
+     * `filter_var()` gate never hit that arm; it exists for `ipMatches()`'
+     * unvalidated inputs.
+     */
+    private static function canonicalize(string $ip): ?string
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return null;
+        }
+        // v4-mapped: ten NUL bytes + 0xFF 0xFF, then the embedded v4 quad.
+        $isV4Mapped = strlen($bin) === 16
+            && substr($bin, 0, 10) === str_repeat("\x00", 10)
+            && substr($bin, 10, 2) === "\xff\xff";
+        if ($isV4Mapped) {
+            $mapped = inet_ntop(substr($bin, 12, 4));
+            return $mapped === false ? null : $mapped;
+        }
+        $canonical = inet_ntop($bin);
+        return $canonical === false ? null : $canonical;
     }
 
     /**
@@ -211,6 +262,13 @@ final class TrustedProxyResolver
     /**
      * Match an IP against an exact address or a CIDR range (IPv4 and IPv6).
      *
+     * Both sides are canonicalized through {@see canonicalize()} before the
+     * comparison (shared-054), so spelling variants match: `::ffff:10.0.0.5`
+     * falls in `10.0.0.0/8` (v4-mapped compares as v4), and `2001:0DB8::0001`
+     * falls in `2001:db8::/32`. Values neither side can canonicalize fall back
+     * to the historical raw string-equality arm for exact-match ranges, so a
+     * malformed range only ever matches its identical literal.
+     *
      * @param string $ip    A candidate IP address.
      * @param string $range An exact IP or a `subnet/bits` CIDR range.
      */
@@ -224,6 +282,11 @@ final class TrustedProxyResolver
 
         // Exact-match form (no CIDR suffix).
         if (!str_contains($range, '/')) {
+            $ipCanon = self::canonicalize($ip);
+            $rangeCanon = self::canonicalize($range);
+            if ($ipCanon !== null && $rangeCanon !== null) {
+                return $ipCanon === $rangeCanon;
+            }
             return $ip === $range;
         }
 
@@ -234,8 +297,14 @@ final class TrustedProxyResolver
         }
         $bits = (int) $bitsRaw;
 
-        $ipBin = @inet_pton($ip);
-        $subnetBin = @inet_pton(trim($subnet));
+        $ipCanon = self::canonicalize($ip);
+        $subnetCanon = self::canonicalize(trim($subnet));
+        if ($ipCanon === null || $subnetCanon === null) {
+            return false;
+        }
+
+        $ipBin = inet_pton($ipCanon);
+        $subnetBin = inet_pton($subnetCanon);
         if ($ipBin === false || $subnetBin === false) {
             return false;
         }
