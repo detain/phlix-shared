@@ -84,7 +84,7 @@ the vendor-binary lines. The default phpunit run excludes the opt-in
 `./vendor/bin/phpunit --group network`.
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same
-gates: the phpunit/phpstan/phpcs/psalm legs execute on PHP 8.3 and 8.4,
+gates: the phpunit/phpstan/phpcs/psalm legs execute on PHP 8.3, 8.4 and 8.5,
 while the Composer Validation and Security Audit jobs are 8.3-only on
 purpose (version-independent lock corpora). Enforcement is error-level,
 with two known leniencies: the psalm leg adds `--show-info=false`, and the

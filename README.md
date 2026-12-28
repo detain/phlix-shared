@@ -407,10 +407,10 @@ this runbook is those steps written down before you hit them:
 
 ## Requirements
 
-- PHP `^8.3` — CI-verified on PHP 8.3 and 8.4 (phpcs, phpstan, psalm and
-  phpunit each run both legs; PHP 8.5 is not in the matrix because the
-  toolchain's locked vimeo/psalm 6.x declares a `~8.4.0` ceiling); declared
-  compatible below PHP 9.0.
+- PHP `^8.3` — CI-verified on PHP 8.3, 8.4 and 8.5 (phpcs, phpstan, psalm
+  and phpunit each run all three legs; the locked vimeo/psalm 6.23.x
+  declares `~8.5.0`, which retired the `~8.4.0` ceiling that had kept 8.5
+  out of the matrix); declared compatible below PHP 9.0.
 - Composer 2.x
 - `psr/clock ^1.0`
 - `psr/container ^2.0`

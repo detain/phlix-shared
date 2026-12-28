@@ -155,9 +155,10 @@ correlate their jitter; production consumers that fork should pass a
 `random_int`-based `rng`, now spelled out in the method docblock.
 
 Changed: **PHP 8.5 support** — the estate-wide 8.5 compatibility wave
-(2026-12-27) makes this package install, test and gate green on PHP 8.5 as
-well as 8.3/8.4. The `php: ^8.3` line already admitted 8.5, so no manifest
-constraint moved; what changed is the dev toolchain and the test code.
+(2026-12-27) makes this package install, gate and (as of the corpus
+re-harvest below) test green on PHP 8.5 as well as 8.3/8.4. The `php: ^8.3`
+line already admitted 8.5, so no manifest constraint moved; what changed is
+the dev toolchain and the test code.
 `composer update` raised the locked `vimeo/psalm` from 6.21.5 to 6.23.2
 (6.5.x had no 8.5 declaration, which is why 8.5 was excluded from the CI
 matrix; 6.23.x declares `~8.5.0`), with minor bumps to phpunit, phpstan,
@@ -166,6 +167,32 @@ phpunit) now run 8.3/8.4/8.5. Tests and `scripts/harvest-migration-corpus.php`
 dropped all 44 `ReflectionMethod/Property::setAccessible(true)` calls: no-ops
 since PHP 8.1, deprecated in 8.5, and reflection has accessed everything
 regardless of visibility since 8.1, so the calls carried no behavior.
+**Green-scope erratum:** as landed (b769ace) this entry asserted an
+unqualified "test green" the wave's own gate logs contradict — the suite ran
+2 failures on every leg (identical on 8.3 and 8.5: the two
+`MigrationCorpusEqualityTest` live arms, pre-existing sibling-repo migration
+drift with no 8.5 dependency, disclosed in the commit body but not here).
+The static gates, install and audit were genuinely green on all three
+versions; the test-suite claim was not true until the re-harvest below.
+
+Tests: **migration corpus re-harvest** — `scripts/harvest-migration-corpus.php`
+was run (the conscious re-harvest law the fixture header names) and
+`tests/Database/__fixtures__/MigrationChecksumCorpus.php` refreshed:
+phlix-hub gained `069_federation_session_reap_index`,
+`070_server_claims_dedupe_index` and `071_drop_shared_libraries` since the
+2026-12-16 harvest (hub 54 → 57 rows, corpus 199 → 202), and three files'
+raw bytes drifted while their consumer checksums stayed identical — the
+normalizer absorbed the edits (hub `065_library_id_char36_normalize`,
+server `029_imdb_titles` and `051_media_item_genres_join_table`). Harvest
+reports 202 rows, 0 mismatches: the shared kernel still hashes every file
+byte-for-byte equal to each consumer's own `MigrationRunner::checksum()`
+at the recorded tips (server `a2d0e03`, hub `3e8e7ab`). The
+`testFixtureShapeCensusIsStable` tripwire was raised to the new census
+(202 = 145 server + 57 hub) as part of the same conscious refresh, and the
+two live-arm failures the 8.5 wave shipped red are cured — the suite is
+green on 8.3, 8.4 and 8.5. README Requirements and CONTRIBUTING CI prose
+updated in the same pass to name the three-version matrix the wave shipped
+(they still claimed 8.5 was excluded). (phlix-shared::S-shared-053)
 
 Changed: **contract** — `Jwt::create()` now refuses an empty claim set at
 mint with `InvalidArgumentException`. `json_encode([])` is the LIST segment

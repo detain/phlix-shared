@@ -11,17 +11,17 @@
  * Every consumer migration file, hashed by the CONSUMER's own
  * MigrationRunner::checksum (server via reflection on the private static; hub
  * public) at the generation tips recorded below. consumer_checksum
- * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 199
+ * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 202
  * files at harvest time; the harvest writes nothing if any file diverges.
  *
  * Lineage: v0.57 leg 0.12 (M-31) design pre-proof harness, first harvested 2026-11-19,
  * refreshed 2026-12-10 (L-shared-harvest-1210) and 2026-12-16 (lane shrecap-1216).
  * Those runs cited an ephemeral /tmp generator; the generator is this file.
  *
- * Generation tips: phlix-server 735dba9b3a05c901864abe093df5d83d8a89175e /
- * phlix-hub d97d3128565e2ba64cb3ca78d3d002cada151434.
+ * Generation tips: phlix-server a2d0e0310db56045eb49b4fb6eeca185411472b2 /
+ * phlix-hub 3e8e7ab9d8abefa03dbb0e8822669752003a57c7.
  * Rows ordered by (repo, relpath) strcmp; relpath is basename under
- * <repo>/migrations/. Census: 54 phlix-hub, 145 phlix-server.
+ * <repo>/migrations/. Census: 57 phlix-hub, 145 phlix-server.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -333,7 +333,7 @@ return [
     [
         'repo' => 'phlix-hub',
         'relpath' => '065_library_id_char36_normalize.sql',
-        'raw_md5' => '3d22601cf16f32e6c3b8578eea8d587e',
+        'raw_md5' => '9e40acbc58c8f0bfdd21bb2594f8c303',
         'consumer_checksum' => '669ebc614e41515f2c274640e55bf40b',
     ],
     [
@@ -353,6 +353,24 @@ return [
         'relpath' => '068_auth_token_sessions_cleanup.sql',
         'raw_md5' => 'a59a4aa53c4e2cc2a40cd8534ce49573',
         'consumer_checksum' => 'f22ade80b0e92a64c8cd29af46d9f4eb',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '069_federation_session_reap_index.sql',
+        'raw_md5' => '0761cc6da15ff1f33038fc60a13b4fef',
+        'consumer_checksum' => '3e836fedc8064ea9db16f38645a168d4',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '070_server_claims_dedupe_index.sql',
+        'raw_md5' => '5c8ebb2acfa5aea3797caf294c97aa68',
+        'consumer_checksum' => 'cd9592ee02ea4da64595aad756619886',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '071_drop_shared_libraries.sql',
+        'raw_md5' => 'f60c077ef49888d8b5b096e8e61e551d',
+        'consumer_checksum' => '33f8f58e990fa2650aead54317cbf5af',
     ],
     [
         'repo' => 'phlix-server',
@@ -537,7 +555,7 @@ return [
     [
         'repo' => 'phlix-server',
         'relpath' => '029_imdb_titles.sql',
-        'raw_md5' => '7f46ba2d3cf90df1abc5faad4c850e2a',
+        'raw_md5' => 'afad280fecf9745839e3bf0129279f30',
         'consumer_checksum' => '1db19386247ba97df6538db6936220ec',
     ],
     [
@@ -669,7 +687,7 @@ return [
     [
         'repo' => 'phlix-server',
         'relpath' => '051_media_item_genres_join_table.sql',
-        'raw_md5' => 'ba2a39ffd365ee6198b9cb7af296fbc0',
+        'raw_md5' => '43aa7bf567cf4c9c667f9d1239c854ac',
         'consumer_checksum' => 'fb3ad01c5911212c2079ec6f454daa99',
     ],
     [
