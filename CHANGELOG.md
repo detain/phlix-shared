@@ -154,6 +154,19 @@ default draw's fork law is documented in the same pass (shared-075):
 correlate their jitter; production consumers that fork should pass a
 `random_int`-based `rng`, now spelled out in the method docblock.
 
+Changed: **PHP 8.5 support** — the estate-wide 8.5 compatibility wave
+(2026-12-27) makes this package install, test and gate green on PHP 8.5 as
+well as 8.3/8.4. The `php: ^8.3` line already admitted 8.5, so no manifest
+constraint moved; what changed is the dev toolchain and the test code.
+`composer update` raised the locked `vimeo/psalm` from 6.21.5 to 6.23.2
+(6.5.x had no 8.5 declaration, which is why 8.5 was excluded from the CI
+matrix; 6.23.x declares `~8.5.0`), with minor bumps to phpunit, phpstan,
+php_codesniffer and friends. The CI matrix legs (phpcs, phpstan, psalm,
+phpunit) now run 8.3/8.4/8.5. Tests and `scripts/harvest-migration-corpus.php`
+dropped all 44 `ReflectionMethod/Property::setAccessible(true)` calls: no-ops
+since PHP 8.1, deprecated in 8.5, and reflection has accessed everything
+regardless of visibility since 8.1, so the calls carried no behavior.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

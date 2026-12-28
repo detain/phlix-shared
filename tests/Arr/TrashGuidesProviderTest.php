@@ -31,7 +31,6 @@ class TrashGuidesProviderTest extends TestCase
 
         $reflection = new \ReflectionClass($provider);
         $loadConfig = $reflection->getMethod('loadConfig');
-        $loadConfig->setAccessible(true);
 
         /** @var array<string, mixed> $config */
         $config = $loadConfig->invoke($provider);
@@ -193,7 +192,6 @@ class TrashGuidesProviderTest extends TestCase
 
         $reflection = new \ReflectionClass($provider);
         $parseJson = $reflection->getMethod('parseJson');
-        $parseJson->setAccessible(true);
 
         $result = $parseJson->invoke($provider, $json);
 
@@ -220,7 +218,6 @@ class TrashGuidesProviderTest extends TestCase
 
         $reflection = new \ReflectionClass($provider);
         $parseJson = $reflection->getMethod('parseJson');
-        $parseJson->setAccessible(true);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Invalid JSON response');
@@ -233,7 +230,6 @@ class TrashGuidesProviderTest extends TestCase
 
         $reflection = new \ReflectionClass($provider);
         $parseJson = $reflection->getMethod('parseJson');
-        $parseJson->setAccessible(true);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Invalid JSON response');
@@ -247,7 +243,6 @@ class TrashGuidesProviderTest extends TestCase
 
         $reflection = new \ReflectionClass($provider);
         $deriveVersionFromUrl = $reflection->getMethod('deriveVersionFromUrl');
-        $deriveVersionFromUrl->setAccessible(true);
 
         /** @var string $version */
         $version = $deriveVersionFromUrl->invoke($provider, $url);
@@ -284,32 +279,25 @@ class TrashGuidesProviderTest extends TestCase
 
         // Set up the static caches via reflection
         $qualityProfilesCache = $reflection->getProperty('qualityProfilesCache');
-        $qualityProfilesCache->setAccessible(true);
         $qualityProfilesCache->setValue(null, ['cached' => 'data']);
 
         $customFormatsCache = $reflection->getProperty('customFormatsCache');
-        $customFormatsCache->setAccessible(true);
         $customFormatsCache->setValue(null, ['cached' => 'format']);
 
         $versionCache = $reflection->getProperty('versionCache');
-        $versionCache->setAccessible(true);
         $versionCache->setValue(null, 'abc123');
 
         $cacheTimestamp = $reflection->getProperty('cacheTimestamp');
-        $cacheTimestamp->setAccessible(true);
         $cacheTimestamp->setValue(null, time());
 
         // Set instance caches
         $qualityProfiles = $reflection->getProperty('qualityProfiles');
-        $qualityProfiles->setAccessible(true);
         $qualityProfiles->setValue($provider, ['instance' => 'data']);
 
         $customFormats = $reflection->getProperty('customFormats');
-        $customFormats->setAccessible(true);
         $customFormats->setValue($provider, ['instance' => 'format']);
 
         $version = $reflection->getProperty('version');
-        $version->setAccessible(true);
         $version->setValue($provider, 'v1');
 
         // Call clearCache
@@ -338,7 +326,6 @@ class TrashGuidesProviderTest extends TestCase
         $provider   = new TrashGuidesProvider();
         $reflection = new \ReflectionClass($provider);
         $fetchUrl   = $reflection->getMethod('fetchUrl');
-        $fetchUrl->setAccessible(true);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('only https:// URLs are allowed (got scheme "file")');
@@ -357,7 +344,6 @@ class TrashGuidesProviderTest extends TestCase
         $provider   = new TrashGuidesProvider();
         $reflection = new \ReflectionClass($provider);
         $fetchUrl   = $reflection->getMethod('fetchUrl');
-        $fetchUrl->setAccessible(true);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('only https:// URLs are allowed (got scheme "http")');
@@ -373,7 +359,6 @@ class TrashGuidesProviderTest extends TestCase
         $provider   = new TrashGuidesProvider();
         $reflection = new \ReflectionClass($provider);
         $fetchUrl   = $reflection->getMethod('fetchUrl');
-        $fetchUrl->setAccessible(true);
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('only https:// URLs are allowed (got scheme "none")');
@@ -486,15 +471,12 @@ class TrashGuidesProviderTest extends TestCase
         $reflection = new \ReflectionClass($provider);
 
         $memo = $reflection->getProperty('qualityProfiles');
-        $memo->setAccessible(true);
         $memo->setValue($provider, ['payload' => 'generation-1']);
 
         $static = $reflection->getProperty('qualityProfilesCache');
-        $static->setAccessible(true);
         $static->setValue(null, ['payload' => 'generation-1']);
 
         $ts = $reflection->getProperty('cacheTimestamp');
-        $ts->setAccessible(true);
         $ts->setValue(null, (int) (hrtime(true) / 1_000_000_000));
 
         $this->assertSame(['payload' => 'generation-1'], $provider->getQualityProfiles());
@@ -526,15 +508,12 @@ class TrashGuidesProviderTest extends TestCase
         ][$ladder];
 
         $static = $reflection->getProperty($names[0]);
-        $static->setAccessible(true);
         $static->setValue(null, $generation);
 
         $memo = $reflection->getProperty($names[1]);
-        $memo->setAccessible(true);
         $memo->setValue($provider, $generation);
 
         $ts = $reflection->getProperty('cacheTimestamp');
-        $ts->setAccessible(true);
         $ts->setValue(null, (int) (hrtime(true) / 1_000_000_000) - (86400 + 1));
 
         return $provider;
@@ -558,15 +537,12 @@ class TrashGuidesProviderTest extends TestCase
         ][$ladder];
 
         $static = $reflection->getProperty($names[0]);
-        $static->setAccessible(true);
         $this->assertNull($static->getValue(), 'Expired generation must be flushed from the process-wide statics.');
 
         $memo = $reflection->getProperty($names[1]);
-        $memo->setAccessible(true);
         $this->assertNull($memo->getValue($provider), 'Expired generation must be released from the instance memo.');
 
         $ts = $reflection->getProperty('cacheTimestamp');
-        $ts->setAccessible(true);
         $this->assertNull($ts->getValue(), 'The TTL reset must clear the shared timestamp too.');
     }
 
@@ -585,7 +561,6 @@ class TrashGuidesProviderTest extends TestCase
             $this->fail('LW-061: TrashGuidesProvider::requireConfigArray() is missing.');
         }
         $method = $reflection->getMethod('requireConfigArray');
-        $method->setAccessible(true);
 
         $ok = ['enabled' => true, 'custom_formats_url' => 'https://example.invalid/x.json'];
         $this->assertSame($ok, $method->invoke($provider, $ok, '/tmp/trash_guides.php'));
@@ -628,7 +603,6 @@ class TrashGuidesProviderTest extends TestCase
             $this->fail('LW-061: TrashGuidesProvider::redirectTargetFromHeaders() is missing.');
         }
         $method = $reflection->getMethod('redirectTargetFromHeaders');
-        $method->setAccessible(true);
 
         $base = 'https://raw.example.invalid/docs/a.json';
 
@@ -721,7 +695,6 @@ class TrashGuidesProviderTest extends TestCase
         $provider = new TrashGuidesProvider();
         $reflection = new \ReflectionClass($provider);
         $fetchUrl = $reflection->getMethod('fetchUrl');
-        $fetchUrl->setAccessible(true);
 
         self::assertTrue(stream_wrapper_unregister('https'));
         try {
@@ -943,7 +916,6 @@ class TrashGuidesProviderTest extends TestCase
             $this->fail('SHR-2: TrashGuidesProvider::resolveVersion() is missing.');
         }
         $resolve = $reflection->getMethod('resolveVersion');
-        $resolve->setAccessible(true);
 
         $shaUrl = 'https://raw.githubusercontent.com/TRaSH-Guides/Guides/abc1234def/docs/json/x.json';
         $branchUrl = 'https://raw.githubusercontent.com/TRaSH-Guides/Guides/main/docs/json/x.json';
@@ -1094,7 +1066,6 @@ class TrashGuidesProviderTest extends TestCase
             $url = 'https://127.0.0.1:' . $port . $initialPath;
             $provider = new TrashGuidesProvider();
             $fetchUrl = new \ReflectionMethod(TrashGuidesProvider::class, 'fetchUrl');
-            $fetchUrl->setAccessible(true);
 
             /** @var array{url: string, served: list<string>, exception?: \RuntimeException, returned?: string} $outcome */
             $outcome = ['url' => $url, 'served' => []];
@@ -1150,7 +1121,6 @@ class TrashGuidesProviderTest extends TestCase
     private function invokeSeamFetch(TrashGuidesProvider $provider, string $url, ?int $maxBytes = null): string
     {
         $method = new \ReflectionMethod(TrashGuidesProvider::class, 'fetchUrl');
-        $method->setAccessible(true);
         /** @var string $body */
         $body = $maxBytes === null
             ? $method->invoke($provider, $url)
@@ -1396,7 +1366,6 @@ class TrashGuidesProviderTest extends TestCase
     {
         $provider = new TrashGuidesProvider();
         $method = new \ReflectionMethod(TrashGuidesProvider::class, 'requireEnabled');
-        $method->setAccessible(true);
 
         $allowed = [[], ['enabled' => true], ['enabled' => 1], ['enabled' => 'keep-on']];
         foreach ($allowed as $config) {
@@ -1427,7 +1396,6 @@ class TrashGuidesProviderTest extends TestCase
     {
         $provider = new TrashGuidesProvider();
         $method = new \ReflectionMethod(TrashGuidesProvider::class, 'loadConfig');
-        $method->setAccessible(true);
         /** @var array<string, mixed> $config */
         $config = $method->invoke($provider);
 

@@ -205,9 +205,6 @@ function consumerChecksumFn(string $root, array $spec): callable
         harvestAbort(sprintf('%s::checksum() is not static, so the harvest cannot call it.', $spec['class']));
     }
 
-    // No-op since PHP 8.1, kept because it states the intent: server's is private.
-    $method->setAccessible(true);
-
     return static fn (string $sql): string => $method->invoke(null, $sql);
 }
 

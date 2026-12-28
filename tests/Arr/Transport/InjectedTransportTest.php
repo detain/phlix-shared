@@ -350,7 +350,6 @@ class InjectedTransportTest extends TestCase
 
         $reflection = new \ReflectionClass($client);
         $transportProp = $reflection->getProperty('transport');
-        $transportProp->setAccessible(true);
 
         $this->assertInstanceOf(CurlArrTransport::class, $transportProp->getValue($client));
     }

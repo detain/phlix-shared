@@ -150,7 +150,6 @@ PHP;
 
         $reflection = new \ReflectionClass($transport);
         $prop = $reflection->getProperty('connectTimeout');
-        $prop->setAccessible(true);
 
         $this->assertSame(5, $prop->getValue($transport));
     }
@@ -164,7 +163,6 @@ PHP;
 
         $reflection = new \ReflectionClass($transport);
         $prop = $reflection->getProperty('connectTimeout');
-        $prop->setAccessible(true);
 
         $this->assertSame(10, $prop->getValue($transport));
     }

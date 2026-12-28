@@ -274,9 +274,7 @@ class SonarrClientTest extends TestCase
         // Use reflection to verify properties
         $reflection = new \ReflectionClass($client);
         $baseUrlProperty = $reflection->getProperty('baseUrl');
-        $baseUrlProperty->setAccessible(true);
         $apiKeyProperty = $reflection->getProperty('apiKey');
-        $apiKeyProperty->setAccessible(true);
 
         $this->assertEquals('http://sonarr.local:8989', $baseUrlProperty->getValue($client));
         $this->assertEquals('my-secret-key', $apiKeyProperty->getValue($client));

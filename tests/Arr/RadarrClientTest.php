@@ -207,9 +207,7 @@ class RadarrClientTest extends TestCase
         // Use reflection to verify properties
         $reflection = new \ReflectionClass($client);
         $baseUrlProperty = $reflection->getProperty('baseUrl');
-        $baseUrlProperty->setAccessible(true);
         $apiKeyProperty = $reflection->getProperty('apiKey');
-        $apiKeyProperty->setAccessible(true);
 
         $this->assertEquals('http://radarr.local:7878', $baseUrlProperty->getValue($client));
         $this->assertEquals('my-secret-key', $apiKeyProperty->getValue($client));

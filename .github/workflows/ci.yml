@@ -43,15 +43,18 @@ jobs:
   # The psalm gate is in the matrix too since the vimeo/psalm 6.x upgrade
   # (6.5.0 declares `~8.3.0 || ~8.4.0`; the old locked 5.26.1 had a `~8.3.0`
   # ceiling that forced `--ignore-platform-req=php` on the 8.4 legs). A plain
-  # `composer install` now resolves the lock on both legs. PHP 8.5 is NOT in
-  # the matrix: psalm 6.5 has no 8.5 support, so the lock would be rejected.
+  # `composer install` now resolves the lock on all legs. PHP 8.5 joined the
+  # matrix in the 2026-12-27 estate-wide 8.5 wave: the composer update that
+  # raised the locked psalm to 6.23.x (declares `~8.5.0`; the old 6.5 line had
+  # no 8.5 support, which is why the leg was excluded) retired that ceiling,
+  # and the full psalm/phpstan/phpcs/phpunit battery is green on 8.5 locally.
   phpcs:
     name: "PHP CodeSniffer (PSR-12) — PHP ${{ matrix.php }}"
     runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Checkout code
@@ -97,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Checkout code
@@ -121,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Checkout code
@@ -145,7 +148,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
 
     steps:
       - name: Checkout code

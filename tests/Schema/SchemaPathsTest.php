@@ -252,7 +252,6 @@ final class SchemaPathsTest extends TestCase
         // coverage reflects the (intentionally inert) body. Bypasses the
         // `private` modifier so the test still runs on stricter PHP runtimes.
         $instance = $reflection->newInstanceWithoutConstructor();
-        $constructor->setAccessible(true);
         $constructor->invoke($instance);
         $this->assertInstanceOf(SchemaPaths::class, $instance);
     }
