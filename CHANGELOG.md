@@ -241,6 +241,26 @@ same five arms, every encode/decode byte is unchanged, and the private list
 IS the public one (`VALUE_TYPES = self::TYPES`), pinned against drift by
 `SettingsCodecTest`.
 
+Changed: **contract** — `Runtime\HookDeliveryException` is REMOVED
+(shared-025 / phlix-shared::S-shared-018). The v0.57 wave lifted it as the
+exact twin of the server and hub copies, but the estate census proved zero
+references to `Phlix\Shared\Runtime\HookDeliveryException` outside this
+package's own suite: both hosts throw and catch their own twins
+(`phlix-server` `src/Server/Runtime/`, `phlix-hub` `src/Runtime/`), so the
+shared copy was a phantom SSOT — a catch in shared code could see neither
+host copy, which is the cross-repo type law the class existed to serve. The
+fate call (owner ruling n22, 2026-12-27: bulk go per launcher recommendation)
+executes the recorded recommendation, delete-shared, over the alias-shim
+import route: the hosts' live twins are the SSOT, and the shim would have
+grown a published surface no consumer adopts — the exact drift that produced
+the phantom. **Tag-visible API removal** — this is the step's NOTE:contract
+disclosure: the class shipped in v0.57.0 and tags v0.57.0–v0.60.0 carry it,
+so the removal folds into the next minor cut, never a patch. No host edit is
+required by this disposition: neither host ever imported the shared FQCN, and
+both twins and their suites are untouched. The README twin-lift bullet, the
+layout enumeration and the adoption disposition table drop the surface;
+`src/Runtime/` and `tests/Runtime/` are deleted.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

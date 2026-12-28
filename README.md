@@ -229,14 +229,18 @@ there to help you choose *which* class to depend on, not to get started.
   `assertMargin()` refuses mis-coupled tunings at boot instead of reaping ghosts.
 - `Phlix\Shared\Updates\{CoreUpdateStatus, VersionMarkerFetcherInterface}`,
   `Phlix\Shared\Metrics\MetricsRepositoryInterface`,
-  `Phlix\Shared\Runtime\HookDeliveryException`,
   `Phlix\Shared\Console\JsonEnvelope` — the exact-twin lifts (0.57.0+): the
   updates-marker pair (S74/S75; camelCase admin-parser key order, fork-free marker
   fetch contract); the metrics read-side interface (S1/S4; window defaults pinned);
-  the hook-delivery failure marker (S433: both failure shapes loud, an inconclusive
-  check is never a pass); and the CLI `--json` envelope string kernels (key order,
+  and the CLI `--json` envelope string kernels (key order,
   list normalization, throw-on-error; the Symfony-bound trait glue and
-  `JSON_OUTPUT_MARKER` stay per-repo).
+  `JSON_OUTPUT_MARKER` stay per-repo). The v0.57 wave also lifted
+  `Runtime\HookDeliveryException` (S433: both failure shapes loud, an inconclusive
+  check is never a pass), but the shared copy was deleted by its fate call
+  (shared-025 / S-shared-018): zero estate imports made it a phantom SSOT, so the
+  S433 failure vocabulary lives only in the hosts' own twins (`phlix-server`
+  `src/Server/Runtime/`, `phlix-hub` `src/Runtime/`). See the CHANGELOG removal
+  note — tag-visible API removal, shipping with the next minor.
 - `Phlix\Shared\Hub\HostGrammar` — promoted from an internal detail to a public
   stable surface at 0.57.0 (M-34): its host/URL shape law is now contractually
   consumer-facing and reshaping it is a major-bump event; the promotion status is
@@ -466,10 +470,10 @@ server's registries consume; the two sanctioned I/O exceptions are `Arr/`
 `Security\SodiumTokenCipher`'s key-file custody door (filesystem-only, never
 network — see the charter sentence at the top of this README); `Console/`,
 `Database/`,
-`Http/`, `Metrics/`, `RateLimit/`, `Runtime/`, `Settings/` and `Updates/`
+`Http/`, `Metrics/`, `RateLimit/`, `Settings/` and `Updates/`
 carry the v0.57 consolidation wave's shared server/hub kernels (CLI JSON
 envelope, MySQL transaction/retry/upsert state, HTTP wire laws, the
-metrics read contract, rate limiting, hook-delivery failures, the settings
+metrics read contract, rate limiting, the settings
 value codec, update-check results); `Schema/`, `Security/` and `Support/`
 are shared helpers (schema-path resolution, the HMAC/JWT/Ed25519/PKCE
 seams, and the env/clock/backoff/JSON utilities plus the wire-DTO
@@ -525,7 +529,6 @@ Disposition vocabulary:
 | `RateLimit\RateLimitException` | 0.57.0 | per-repo-by-design | host twins throw host-local copies |
 | `RateLimit\RateLimitState` | 0.57.0 | per-repo-by-design | twin census: state records live privately in both hosts |
 | `Metrics\MetricsRepositoryInterface` | 0.57.0 | per-repo-by-design | twin census: hosts keep local repository contracts |
-| `Runtime\HookDeliveryException` | 0.57.0 | per-repo-by-design | twin census: both hosts declare their own copy |
 | `Updates\CoreUpdateStatus` | 0.57.0 | per-repo-by-design | twin census: update-check result types live in both hosts |
 | `Updates\VersionMarkerFetcherInterface` | 0.57.0 | per-repo-by-design | twin census: fetcher seams live in both hosts |
 | `Console\JsonEnvelope` | 0.57.0 | frozen-for-hosts | no twin; canonical CLI envelope shape, exercised by this package's suite |

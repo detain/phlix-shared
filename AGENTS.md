@@ -124,8 +124,6 @@ src/
              #   contract + worker-local bounded implementation (v0.57
              #   wave)
   Relay/     # Phlix\Shared\Relay\* — channel-mux + HTTP-over-relay frames
-  Runtime/   # Phlix\Shared\Runtime\* — runtime-hook allowlist delivery
-             #   failure vocabulary (v0.57 wave)
   Schema/    # Phlix\Shared\Schema\* — SchemaPaths for the bundled schemas/
   Security/  # Phlix\Shared\Security\* — Hmac compute()/verify() primitive
              #   (timing-safe sha256 colon-hex seam; server webhooks adopt it
@@ -159,10 +157,10 @@ hold the two plugin source contracts the server's registries consume;
 pluggable transport seam — see the rule above), and the other is
 `Security\SodiumTokenCipher`'s key-file custody door (filesystem-only — see
 the rule above); `Console/`, `Database/`,
-`Http/`, `Metrics/`, `RateLimit/`, `Runtime/`, `Settings/` and `Updates/`
+`Http/`, `Metrics/`, `RateLimit/`, `Settings/` and `Updates/`
 carry the v0.57 consolidation wave's shared server/hub kernels (CLI JSON
 envelope, MySQL transaction/retry/upsert state, HTTP wire laws, the
-metrics read contract, rate limiting, hook-delivery failures, the
+metrics read contract, rate limiting, the
 settings value codec, update-check results); `Schema/`, `Security/` and
 `Support/` are shared helpers (schema-path resolution, the
 HMAC/JWT/Ed25519/PKCE seams, and the env/clock/backoff/JSON utilities
