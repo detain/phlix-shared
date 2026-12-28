@@ -1824,6 +1824,256 @@ class TrashGuidesProviderTest extends TestCase
             self::assertTrue(stream_wrapper_restore('https'));
         }
     }
+
+    /**
+     * S-shared-025 (shared-035): the fetch-success pipeline runs END TO END in
+     * CI — the real fetchUrl→parseJson→populate→return walk through the
+     * transport seam — and the process-wide statics it fills are what a
+     * BRAND-NEW instance then serves from without dialing again: the
+     * static-reuse arm the reflection-primed memo tests never executed
+     * (:237-238,:276-277,:315-316 of the finding's line map).
+     */
+    public function testCompletedFetchPopulatesStaticsAndAFreshInstanceReusesThem(): void
+    {
+        (new TrashGuidesProvider())->clearCache();
+
+        $calls = 0;
+        $transport = static function (string $url, float $timeoutSeconds) use (&$calls): array {
+            $calls++;
+
+            return [
+                'body' => '{"profiles":[{"id":7,"name":"pipeline-profile"}]}',
+                'headers' => ['HTTP/1.1 200 OK'],
+            ];
+        };
+
+        $provider = new TrashGuidesProvider(null, $transport);
+        try {
+            $data = $provider->getQualityProfiles();
+
+            $this->assertSame(1, $calls, 'the completed walk must dial exactly once');
+            $this->assertSame([['id' => 7, 'name' => 'pipeline-profile']], $data['profiles']);
+
+            // Second call on the SAME instance: the memo serves, no re-dial.
+            $this->assertSame($data, $provider->getQualityProfiles());
+            $this->assertSame(1, $calls);
+
+            // A brand-new instance must serve from the statics; any dial it
+            // makes is a failure witness.
+            $hostile = static function (string $url, float $timeoutSeconds): array {
+                throw new \LogicException('static reuse must not dial: ' . $url);
+            };
+            $second = new TrashGuidesProvider(null, $hostile);
+
+            $reused = $second->getQualityProfiles();
+            $this->assertSame(
+                [['id' => 7, 'name' => 'pipeline-profile']],
+                $reused['profiles'],
+                'a fresh instance must serve the completed generation from the statics'
+            );
+            $again = $second->getQualityProfiles();
+            $this->assertSame(
+                [['id' => 7, 'name' => 'pipeline-profile']],
+                $again['profiles'],
+                'the statics keep serving the same generation without a re-dial'
+            );
+            $this->assertSame(1, $calls);
+        } finally {
+            $provider->clearCache();
+        }
+    }
+
+    /**
+     * S-shared-025 (shared-035): the `include $configPath` leg of loadConfig()
+     * runs in CI for the first time. A temporary config file is written at the
+     * exact package-root path the class reads, the real getter ladder is
+     * driven through the seam, and the config-supplied URL — not the
+     * hardcoded fallback — is what the seam is dialled with. Afterwards the
+     * file is gone and loadConfig() is verifiably back on the fallback, so no
+     * neighbouring test sees the leg.
+     */
+    public function testTempConfigFileFeedsTheRealIncludeLegEndToEnd(): void
+    {
+        (new TrashGuidesProvider())->clearCache();
+
+        $this->withPackageConfig(
+            [
+                'enabled' => true,
+                'quality_profiles_url' => 'https://config.invalid/qp.json',
+            ],
+            function (): void {
+                /** @var list<string> $dialed */
+                $dialed = [];
+                $transport = static function (string $url, float $timeoutSeconds) use (&$dialed): array {
+                    $dialed[] = $url;
+
+                    return [
+                        'body' => '{"ok":true,"from":"package-config"}',
+                        'headers' => ['HTTP/1.1 200 OK'],
+                    ];
+                };
+
+                $ladder = new TrashGuidesProvider(null, $transport);
+                try {
+                    $data = $ladder->getQualityProfiles();
+
+                    $this->assertSame(
+                        ['https://config.invalid/qp.json'],
+                        $dialed,
+                        'the include-leg config must supply the dial target'
+                    );
+                    $this->assertSame('package-config', $data['from']);
+                } finally {
+                    $ladder->clearCache();
+                }
+            }
+        );
+
+        // With the file removed, loadConfig() is back on the fallback array.
+        $provider = new TrashGuidesProvider();
+        $loadConfig = new \ReflectionMethod(TrashGuidesProvider::class, 'loadConfig');
+        /** @var array<array-key, mixed> $config */
+        $config = $loadConfig->invoke($provider);
+
+        $this->assertIsString($config['quality_profiles_url']);
+        $this->assertStringContainsString('raw.githubusercontent.com', $config['quality_profiles_url']);
+    }
+
+    /**
+     * S-shared-025 (shared-035): the empty/missing/wrong-type URL refusals in
+     * all three getters run for real — each driven through a temp package
+     * config whose URL arm is hostile, with a dial-counting seam as the
+     * refusal witness: nothing is dialled when the ladder refuses.
+     *
+     * @param string                  $getter The public ladder to drive.
+     * @param string                  $message The pinned refusal text.
+     * @param array<array-key, mixed> $config  The array the temp file returns.
+     */
+    #[DataProvider('provideUnconfiguredUrlShapes')]
+    public function testUnconfiguredUrlRefusalsFireBeforeAnyDial(
+        string $getter,
+        string $message,
+        array $config
+    ): void {
+        (new TrashGuidesProvider())->clearCache();
+
+        $calls = 0;
+        $this->withPackageConfig($config, function () use ($getter, $message, &$calls): void {
+            $transport = static function (string $url, float $timeoutSeconds) use (&$calls): array {
+                $calls++;
+
+                return ['body' => '{}', 'headers' => ['HTTP/1.1 200 OK']];
+            };
+
+            $provider = new TrashGuidesProvider(null, $transport);
+
+            try {
+                $this->expectException(\RuntimeException::class);
+                $this->expectExceptionMessage($message);
+
+                match ($getter) {
+                    'getQualityProfiles' => $provider->getQualityProfiles(),
+                    'getCustomFormats' => $provider->getCustomFormats(),
+                    default => $provider->getVersion(),
+                };
+            } finally {
+                $this->assertSame(0, $calls, 'a refusal must fire before the ladder dials');
+                $provider->clearCache();
+            }
+        });
+    }
+
+    /**
+     * Hostile URL arms for every ladder: empty string, missing key, and
+     * (profiles/formats) a non-string value.
+     *
+     * @return array<string, array{0: string, 1: string, 2: array<array-key, mixed>}>
+     */
+    public static function provideUnconfiguredUrlShapes(): array
+    {
+        return [
+            'profiles: empty string' => [
+                'getQualityProfiles',
+                'TRaSH-Guides quality profiles URL not configured',
+                ['enabled' => true, 'quality_profiles_url' => ''],
+            ],
+            'profiles: missing key' => [
+                'getQualityProfiles',
+                'TRaSH-Guides quality profiles URL not configured',
+                ['enabled' => true],
+            ],
+            'profiles: non-string' => [
+                'getQualityProfiles',
+                'TRaSH-Guides quality profiles URL not configured',
+                ['enabled' => true, 'quality_profiles_url' => 42],
+            ],
+            'formats: empty string' => [
+                'getCustomFormats',
+                'TRaSH-Guides custom formats URL not configured',
+                ['enabled' => true, 'custom_formats_url' => ''],
+            ],
+            'formats: missing key' => [
+                'getCustomFormats',
+                'TRaSH-Guides custom formats URL not configured',
+                ['enabled' => true],
+            ],
+            'version: empty string' => [
+                'getVersion',
+                'TRaSH-Guides custom formats URL not configured',
+                ['enabled' => true, 'custom_formats_url' => ''],
+            ],
+            'version: missing key' => [
+                'getVersion',
+                'TRaSH-Guides custom formats URL not configured',
+                ['enabled' => true],
+            ],
+        ];
+    }
+
+    /**
+     * Write a temporary config file at the exact package-root path
+     * loadConfig() reads, run $leg against it, and remove the file again —
+     * including the stat-cache and opcode-cache entries that would otherwise
+     * leak the path's existence (or stale contents) into neighbouring tests
+     * under random execution order. The directory is only created when this
+     * leg created it, and is removed again.
+     *
+     * @param array<array-key, mixed> $config The array the file returns.
+     * @param callable(): void        $leg    Assertions to run while it exists.
+     */
+    private function withPackageConfig(array $config, callable $leg): void
+    {
+        $dir = dirname(__DIR__, 2) . '/config';
+        $path = $dir . '/trash_guides.php';
+        $createdDir = !is_dir($dir);
+
+        if ($createdDir && !mkdir($dir, 0777, true) && !is_dir($dir)) {
+            throw new \RuntimeException('could not create ' . $dir);
+        }
+
+        file_put_contents(
+            $path,
+            "<?php\n\n// px fixture (S-shared-025): temporary package config\nreturn "
+                . var_export($config, true) . ";\n"
+        );
+        clearstatcache(true, $path);
+        if (function_exists('opcache_invalidate')) {
+            opcache_invalidate($path, true);
+        }
+
+        try {
+            $leg();
+        } finally {
+            unlink($path);
+            clearstatcache(true, $path);
+            if (function_exists('opcache_invalidate')) {
+                opcache_invalidate($path, true);
+            }
+            if ($createdDir) {
+                @rmdir($dir);
+            }
+        }
+    }
 }
 
 /**

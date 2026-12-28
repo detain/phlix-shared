@@ -84,6 +84,18 @@ use RuntimeException;
  * - The caches are `static` (process-wide): `clearCache()` on one instance
  *   flushes every other instance's cached view; per-instance isolation is
  *   NOT provided.
+ * - The static cache fill has NO single-flight (shared-076, S-shared-025):
+ *   concurrent cold misses — separate workers, or separate coroutines on
+ *   one resident worker — each run a full fetch+parse of the same document
+ *   (a thundering herd on a cold TTL), and the statics simply settle on
+ *   the fills as they land. Correctness is unaffected — every dial passes
+ *   the same https/hop/deadline/byte-cap/2xx laws independently — so the
+ *   consumer-visible cost is burst dedup only. No coalescing lock is
+ *   added in this package: a process-local lock would dedupe within one
+ *   worker while pretending to solve the cross-worker herd, and the cure
+ *   rides the transport seam — shared-037's event-loop stall fix lands
+ *   server-side when phlix-server injects its coroutine client on its
+ *   pin, and single-flight coalescing is deferred to that injection.
  * - `loadConfig()` looks for `config/trash_guides.php` relative to THIS
  *   package's own root — i.e. `vendor/detain/phlix-shared/config/` in consumer
  *   context, which ships no `config/` directory. The override is therefore
