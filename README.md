@@ -231,7 +231,9 @@ there to help you choose *which* class to depend on, not to get started.
   `Phlix\Shared\Metrics\MetricsRepositoryInterface`,
   `Phlix\Shared\Console\JsonEnvelope` — the exact-twin lifts (0.57.0+): the
   updates-marker pair (S74/S75; camelCase admin-parser key order, fork-free marker
-  fetch contract); the metrics read-side interface (S1/S4; window defaults pinned);
+  fetch contract — fate ruled ADOPT at S-shared-020, owner go n22 2026-12-27:
+  `phlix-hub` imports these shared types since 0f3bacf3, the `phlix-server`
+  twin swap is the pending half); the metrics read-side interface (S1/S4; window defaults pinned);
   and the CLI `--json` envelope string kernels (key order,
   list normalization, throw-on-error; the Symfony-bound trait glue and
   `JSON_OUTPUT_MARKER` stay per-repo). The v0.57 wave also lifted
@@ -529,8 +531,8 @@ Disposition vocabulary:
 | `RateLimit\RateLimitException` | 0.57.0 | per-repo-by-design | host twins throw host-local copies |
 | `RateLimit\RateLimitState` | 0.57.0 | per-repo-by-design | twin census: state records live privately in both hosts |
 | `Metrics\MetricsRepositoryInterface` | 0.57.0 | per-repo-by-design | twin census: hosts keep local repository contracts |
-| `Updates\CoreUpdateStatus` | 0.57.0 | per-repo-by-design | twin census: update-check result types live in both hosts |
-| `Updates\VersionMarkerFetcherInterface` | 0.57.0 | per-repo-by-design | twin census: fetcher seams live in both hosts |
+| `Updates\CoreUpdateStatus` | 0.57.0 | adopt-by-wave | **hub has flipped** — its own copy was retired in 0f3bacf3 (`phlix-hub__tunnel::S-tunnel-005`, 2026-12-24) and the hub's `src/Hub/Updates/` imports this shared FQCN today; what is still owed is the server twin swap (`phlix-server` `src/Server/Updates/CoreUpdateStatus.php`); fate ruled ADOPT at S-shared-020 (owner go ruling n22, 2026-12-27), which re-derives the 2026-12-23 census behind the old unadopted stamp |
+| `Updates\VersionMarkerFetcherInterface` | 0.57.0 | adopt-by-wave | hub implements the shared contract since 0f3bacf3 (`AsyncVersionMarkerFetcher`, `HubServicesProvider` wiring); server fetcher seam swap pending; fate ruled ADOPT at S-shared-020 (owner go ruling n22, 2026-12-27) |
 | `Console\JsonEnvelope` | 0.57.0 | frozen-for-hosts | no twin; canonical CLI envelope shape, exercised by this package's suite |
 | `Database\MigrationChecksum` | 0.57.0 | frozen-for-hosts | no twin; ledger checksum kernel, exercised by this package's suite |
 | `Database\MysqlRetryVerdict` | 0.58.0 | frozen-for-hosts | companion enum — reached through the adopted `MysqlRetryPolicy` surface |

@@ -29,13 +29,17 @@ namespace Phlix\Shared\Updates;
  * (the S170 defect class). This contract has no such fork: there is one code
  * path, and the suite drives it.
  *
- * adoption: unadopted (per-repo-by-design) — zero imports of
- * `Phlix\Shared\Updates` in the estate host trees (server/hub/console +
- * plugin census, re-derived 2026-12-23); the fetcher seams live privately
- * in both hosts (twin census). The kit's fate — delete these dead shared
- * copies vs a host cutover — is the owner-pending ruling on S-shared-020;
- * this stamp records posture, not fate. Ledger row: README "Adoption
- * disposition".
+ * ADOPTION STATUS — LIVE (hub), PENDING (server): phlix-hub has flipped.
+ * Its own interface copy was retired in 0f3bacf3
+ * (`phlix-hub__tunnel::S-tunnel-005`, 2026-12-24): the hub's
+ * `AsyncVersionMarkerFetcher` implements this shared contract and
+ * `HubServicesProvider` wires it. The 2026-12-23 estate census that
+ * stamped this kit unadopted was overtaken by that flip one day later.
+ * What is still owed is the server swap: `phlix-server` keeps the fetcher
+ * seam private (`src/Server/Updates/VersionMarkerFetcherInterface.php`).
+ * Fate ruling: the owner-pending S-shared-020 call resolved to ADOPT
+ * (hub-consumes-shared), not delete — owner go ruling n22, 2026-12-27.
+ * Ledger row: README "Adoption disposition".
  *
  * @package Phlix\Shared\Updates
  * @since 0.57.0

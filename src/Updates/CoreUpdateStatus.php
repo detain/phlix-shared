@@ -26,13 +26,17 @@ namespace Phlix\Shared\Updates;
  * `updateCommand` is a copy-to-clipboard string ONLY: neither host ever
  * executes it (both twin docblocks state the law; it is preserved here).
  *
- * adoption: unadopted (per-repo-by-design) — zero imports of
- * `Phlix\Shared\Updates` in the estate host trees (server/hub/console +
- * plugin census, re-derived 2026-12-23); both hosts render their own live
- * twins (`src/Server/Updates/`, `src/Hub/Updates/`). The kit's fate —
- * delete these dead shared copies vs a host cutover — is the owner-pending
- * ruling on S-shared-020; this stamp records posture, not fate. Ledger
- * row: README "Adoption disposition".
+ * ADOPTION STATUS — LIVE (hub), PENDING (server): phlix-hub has flipped.
+ * Its own copy of this type was retired in 0f3bacf3
+ * (`phlix-hub__tunnel::S-tunnel-005`, 2026-12-24), and every hub importer
+ * (`CoreUpdateCheckService`, `HubServicesProvider`, the hub suites) now
+ * uses this shared FQCN. The 2026-12-23 estate census that stamped this
+ * kit unadopted was overtaken by that flip one day later. What is still
+ * owed is the server swap: `phlix-server` renders its own live twin
+ * (`src/Server/Updates/CoreUpdateStatus.php`). Fate ruling: the
+ * owner-pending S-shared-020 call resolved to ADOPT (hub-consumes-shared),
+ * not delete — owner go ruling n22, 2026-12-27. Ledger row: README
+ * "Adoption disposition".
  *
  * @package Phlix\Shared\Updates
  * @since 0.57.0

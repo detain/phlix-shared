@@ -261,6 +261,27 @@ both twins and their suites are untouched. The README twin-lift bullet, the
 layout enumeration and the adoption disposition table drop the surface;
 `src/Runtime/` and `tests/Runtime/` are deleted.
 
+Docs: fate ruling recorded for the `Updates/` kit (shared-028 /
+phlix-shared::S-shared-020). The owner-pending choice — delete the dead shared
+copies vs have the hosts consume them — resolved to **adopt**
+(hub-consumes-shared; owner go ruling n22, 2026-12-27: bulk go per launcher
+recommendation). The delete branch is moot on the evidence: `phlix-hub` retired
+its own copies of `CoreUpdateStatus` and `VersionMarkerFetcherInterface` in
+0f3bacf3 (`phlix-hub__tunnel::S-tunnel-005`, 2026-12-24) and imports the shared
+FQCNs today, so the 2026-12-23 estate census that stamped the kit
+`adoption: unadopted` was overtaken the day after it ran. The two class headers
+now carry the `ADOPTION STATUS — LIVE (hub), PENDING (server)` paragraph, the
+README twin-lift bullet and adoption disposition table rows move to
+adopt-by-wave naming the still-owed server swap (`phlix-server` renders its own
+live twin). **No API change**: the kit stays published, so this NOTE:contract
+step lands with no tag-visible removal and no next-minor cutoff is owed. The
+paired readability finding (shared-047 — the 155-line split that "only
+proceeds on the adopt branch") is already false on disk:
+`src/Updates/CoreUpdateStatus.php` is an 87-line immutable DTO and never
+exceeded 87 lines in this repository's history; the verdict state machine and
+fetch orchestration the finding convicted live in the hosts'
+`CoreUpdateCheckService`, not in the shared file, so there is nothing to split.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,
