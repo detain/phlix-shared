@@ -145,4 +145,48 @@ final class PasswordHasherTest extends TestCase
         self::assertTrue(PasswordHasher::verify('weak-cost-secret', $result));
         self::assertFalse(PasswordHasher::needsRehash($result), 'The re-mint must land canonical.');
     }
+
+    /**
+     * S-shared-022 (phlix-shared-031c) BC law: the shaped verdict is the
+     * SAME composition, not a second ladder. On the two keep-the-stored-
+     * hash arms the bridge is byte-identical (the returned credential IS
+     * the stored one, so the pair compares); on the re-mint arm argon2's
+     * fresh salt makes byte equality of the hash meaningless — the suite
+     * pins the shape instead: same rehashed flag, and a canonical
+     * verifying mint on both sides.
+     */
+    public function test_the_shaped_verdict_bridges_back_to_the_legacy_pair(): void
+    {
+        $canonical = PasswordHasher::hash('stable-secret');
+        $cheap = password_hash('weak-cost-secret', PASSWORD_ARGON2ID, [
+            'memory_cost' => 1024,
+            'time_cost' => 1,
+            'threads' => 1,
+        ]);
+
+        // Keep-the-stored arms: the pair bridge is byte-identical.
+        foreach ([['nope', $cheap], ['stable-secret', $canonical]] as $label => [$password, $stored]) {
+            $pair = PasswordHasher::hashOrRehash($password, $stored);
+            $verdict = PasswordHasher::hashOrRehashVerdict($password, $stored);
+
+            self::assertSame($pair, $verdict->toPair(), $label . ': the pair bridge must be byte-identical');
+            self::assertSame($pair[0], $verdict->hash, 'named hash matches position 0');
+            self::assertSame($pair[1], $verdict->rehashed, 'named rehashed matches position 1');
+        }
+
+        // Re-mint arm: same law, salt-different bytes.
+        $pair = PasswordHasher::hashOrRehash('weak-cost-secret', $cheap);
+        $verdict = PasswordHasher::hashOrRehashVerdict('weak-cost-secret', $cheap);
+
+        self::assertTrue($pair[1]);
+        self::assertTrue($verdict->rehashed, 'a verified non-canonical hash re-mints on both verbs');
+        self::assertSame([true, true], [$pair[1], $verdict->rehashed]);
+        self::assertTrue(PasswordHasher::verify('weak-cost-secret', $verdict->hash));
+        self::assertFalse(PasswordHasher::needsRehash($verdict->hash), 'the re-mint lands canonical');
+        self::assertSame([$verdict->hash, true], $verdict->toPair(), 'toPair is the named reads, in order');
+
+        // The never-re-mints-on-wrong-password law holds through the object.
+        self::assertFalse(PasswordHasher::hashOrRehashVerdict('nope', $cheap)->rehashed);
+        self::assertSame($cheap, PasswordHasher::hashOrRehashVerdict('nope', $cheap)->hash);
+    }
 }

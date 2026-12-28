@@ -174,6 +174,31 @@ final class Envelope
     }
 
     /**
+     * The same decision table as {@see self::classify()}, returned as a
+     * shaped {@see EnvelopeVerdict} instead of a raw array.
+     *
+     * Added by S-shared-022 (phlix-shared-031c): the sibling kits ship
+     * shaped verdict DTOs and this is the envelope kernel's, so a
+     * consumer reads `$v->kind`/`$v->payload` (analysis-checked) rather
+     * than string keys. Purely additive — the two verbs share one
+     * decision, and {@see EnvelopeVerdict::toArray()} reproduces the
+     * legacy shape byte-for-byte, so the live console consumer on
+     * {@see self::classify()} is untouched during the BC window.
+     *
+     * @param int                      $status  HTTP status code of the response
+     * @param array<array-key, mixed>  $decoded the JSON body already decoded to
+     *                                          a PHP array (object or list;
+     *                                          the caller triaged scalars and
+     *                                          decode failures)
+     */
+    public static function classifyVerdict(int $status, array $decoded): EnvelopeVerdict
+    {
+        $verdict = self::classify($status, $decoded);
+
+        return new EnvelopeVerdict($verdict['kind'], $verdict['message'], $verdict['payload']);
+    }
+
+    /**
      * First string-valued member among `$keys`, or null when none qualifies.
      *
      * The order of `$keys` IS the envelope message-precedence law

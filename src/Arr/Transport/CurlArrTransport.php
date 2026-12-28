@@ -117,6 +117,11 @@ final class CurlArrTransport implements ArrTransportInterface
      *
      * @param array<string> $headers
      * @return array{status:int, body:string}
+     * @throws InvalidArgumentException On a programmer-error arm: an empty
+     *     request URL or method is caller misuse, the same class of fault
+     *     the constructor's non-positive-cap refusal names, and the two
+     *     arms now speak that one dialect (phlix-shared-031 / PHP-007 —
+     *     S-shared-022 unifies what used to throw RuntimeException here).
      * @throws RuntimeException On a transport-level cURL failure, when the
      *     response exceeds the configured byte cap, or when another transfer
      *     is already in flight on the shared handle.
@@ -125,10 +130,10 @@ final class CurlArrTransport implements ArrTransportInterface
     public function request(string $method, string $url, array $headers, ?string $body): array
     {
         if ($url === '') {
-            throw new RuntimeException('CurlArrTransport: empty request URL');
+            throw new InvalidArgumentException('CurlArrTransport: empty request URL');
         }
         if ($method === '') {
-            throw new RuntimeException('CurlArrTransport: empty request method');
+            throw new InvalidArgumentException('CurlArrTransport: empty request method');
         }
 
         // In-flight guard (phlix-shared-001): checked BEFORE any handle touch,

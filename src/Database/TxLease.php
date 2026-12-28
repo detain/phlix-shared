@@ -158,7 +158,8 @@ final class TxLease
      * silent install-window proceed, nested-begin refusal — all the
      * machine's laws, unchanged).
      *
-     * @throws \PDOException on cancelled park or nested begin
+     * @throws \Phlix\Shared\Database\TxRefusal (a PDOException subclass)
+     *                                          on cancelled park or nested begin
      */
     public function acquire(): void
     {
@@ -280,7 +281,8 @@ final class TxLease
      *
      * @return bool the vendor begin's result, unchanged
      *
-     * @throws \PDOException from the acquire law violations
+     * @throws \Phlix\Shared\Database\TxRefusal (a PDOException subclass)
+     *                                          from the acquire law violations
      * @throws Throwable the exact original from a failed start
      */
     public function begin(callable $startTransaction): bool

@@ -15,6 +15,7 @@ use JsonException;
 use PDOException;
 use Phlix\Shared\Database\MysqlTxLockState;
 use Phlix\Shared\Database\TxEnd;
+use Phlix\Shared\Database\TxRefusal;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -100,10 +101,18 @@ final class MysqlTxLockStateTest extends TestCase
                 'the cancellation wording is byte-identical to the landed server and hub arms'
             );
             self::assertSame(
-                PDOException::class,
+                TxRefusal::class,
                 $e::class,
-                'the refusal is the vendor type itself — the estate catch-shape posture (class header) '
-                    . 'is a bare PDOException, not a shared subclass'
+                'the refusal is the published shared subclass — S-shared-022 (phlix-shared-031a) '
+                    . 'retired the bare vendor type so a consumer can tell a mutex refusal apart '
+                    . 'from a driver fault without string-matching'
+            );
+            self::assertInstanceOf(
+                PDOException::class,
+                $e,
+                'catch-shape parity (the estate posture): TxRefusal extends PDOException, so this '
+                    . 'landed `catch (PDOException)` still catches the refusal — the retype is '
+                    . 'additive to the hierarchy, never a break of a live catch-site'
             );
             self::assertSame(
                 0,
@@ -536,10 +545,17 @@ final class MysqlTxLockStateTest extends TestCase
             );
             self::assertSame('There is already an active transaction', $e->getMessage());
             self::assertSame(
-                PDOException::class,
+                TxRefusal::class,
                 $e::class,
-                'the refusal is the vendor type itself — the estate catch-shape posture (class header) '
-                    . 'is a bare PDOException, not a shared subclass'
+                'the refusal is the published shared subclass — S-shared-022 (phlix-shared-031a) '
+                    . 'retired the bare vendor type so a consumer can tell a mutex refusal apart '
+                    . 'from a driver fault without string-matching'
+            );
+            self::assertInstanceOf(
+                PDOException::class,
+                $e,
+                'catch-shape parity (the estate posture): TxRefusal extends PDOException, so this '
+                    . 'landed `catch (PDOException)` still catches the refusal'
             );
             self::assertSame(
                 0,
@@ -641,17 +657,19 @@ final class MysqlTxLockStateTest extends TestCase
     }
 
     /**
-     * phlix-shared-036 tripwire: the PDOException refusals are a
+     * phlix-shared-036 tripwire (restated by S-shared-022 /
+     * phlix-shared-031a): the PDOException-family refusals are a
      * SUGGESTION posture, not a requirement — the class header carries
      * the law prose, composer.json carries the consumer-facing copy,
      * and this pin binds the two so neither half can be rewritten
      * without reddening the other. The refusal arms themselves are
-     * pinned above to the vendor type with message-only shape; here
-     * the documented wording must keep naming what the code actually
-     * does (throws PDOException, for catch-shape parity), because the
-     * day that sentence stops being true is the day a non-PDO
-     * consumer trusts it and walks into the class-not-found error the
-     * header documents as the honest limit of the posture.
+     * pinned above to the published shared subclass with message-only
+     * shape; here the documented wording must keep naming what the code
+     * actually does (throws TxRefusal, a PDOException subclass, for
+     * catch-shape parity), because the day that sentence stops being
+     * true is the day a non-PDO consumer trusts it and walks into the
+     * class-not-found error the header documents as the honest limit of
+     * the posture.
      *
      * @throws JsonException on a malformed composer.json
      */
@@ -675,9 +693,15 @@ final class MysqlTxLockStateTest extends TestCase
             'the suggestion must name the class family that carries the PDO-typed refusals'
         );
         self::assertStringContainsString(
-            'throws PDOException',
+            'throws TxRefusal',
             $text,
-            'the suggestion must state the throw the suite pins (exact-class PDOException, message-only)'
+            'the suggestion must state the throw the suite pins (the published TxRefusal subclass)'
+        );
+        self::assertStringContainsString(
+            'PDOException subclass',
+            $text,
+            'the suggestion must state that the published type rides the vendor parent, which is '
+                . 'why a PDO-less runtime still cannot trip a refusal arm'
         );
         self::assertStringContainsString(
             'catch-shape parity',

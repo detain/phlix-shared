@@ -282,6 +282,65 @@ exceeded 87 lines in this repository's history; the verdict state machine and
 fetch orchestration the finding convicted live in the hosts'
 `CoreUpdateCheckService`, not in the shared file, so there is nothing to split.
 
+Added: error-type consistency across kits (phlix-shared-031 /
+phlix-shared::S-shared-022) — three surfaces gain the shapes the finding
+prescribes, all catch-compatible or additive, so the tag roll costs no
+consumer edit. `Database\TxRefusal` is the published refusal type of the
+transaction-mutex machine: `MysqlTxLockState::acquire()`'s two refusal arms
+(nested begin, cancelled park) now throw it instead of a bare `PDOException`,
+and because it EXTENDS `PDOException` every landed estate
+`catch (PDOException)` around the begin ceremony keeps catching — the retype
+is additive to the hierarchy, never a break of a live catch-site — while a
+consumer can now discriminate by class and read the refusal texts off
+`TxRefusal`'s public constants (aliases of the machine's, which stay
+canonical) instead of string-matching. `Plugin\ManifestValidationReport`
+promotes the non-Throwable validation DTO off the `*Error` spelling that
+invited catch-misuse against the package's `*Exception` law; the old
+`ManifestValidationError` name is now a `class_alias` shim over it and stays
+importable byte-identically (construction, type-hints, `instanceof`,
+`toArray()`), so `phlix-server`'s live imports are untouched. The eventual
+removal of the old name is the breaking half and waits for the deprecate
+cycle — kept through the whole 0.x BC window, no earlier than 1.0.0, per the
+`Arr\SecretRedactor` clock (phlix-shared-089). `Http\EnvelopeVerdict` and
+`Auth\PasswordRehashVerdict` are readonly shaped verdict DTOs over the two
+raw-return seams the finding named: `Envelope::classifyVerdict()` and
+`PasswordHasher::hashOrRehashVerdict()` return them, purely additively —
+`classify()` keeps its `array{kind, message, payload}` and `hashOrRehash()`
+keeps its positional pair through the BC window — and each DTO bridges back
+(`toArray()`/`toPair()`) byte-for-byte, which the suite pins, so the live
+console consumer destructures nothing new unless it wants to.
+
+Changed: **contract** — the `CurlArrTransport::request()` programmer-error
+arms (empty request URL, empty request method) now throw
+`InvalidArgumentException`, unifying them with the constructor's
+non-positive-cap refusal (phlix-shared-031 / PHP-007, landed by
+phlix-shared::S-shared-022). Transport-level failures (cURL errors,
+response-cap overflow, in-flight refusal) stay `RuntimeException`, and every
+message text is unchanged — phlix-hub's `RequestManager::ADD_PRE_ISSUE_REFUSALS`
+grammar list matches these texts by message and keeps matching. The disclosed
+edge: a consumer that caught `RuntimeException` around `request()` to swallow
+an empty-URL programmer error now sees the `InvalidArgumentException` instead
+— the same class of fault the constructor already named, and no first-party
+estate call site routes through that arm (both hosts inject their own async
+transports; the bundled blocking transport is CLI/test). No tag-visible
+additive surface is removed by this step, so no next-minor cutoff is owed;
+the NOTE:contract disclosure above is the deprecate-cycle clock for the
+`ManifestValidationError` name only.
+
+Tests: the S-shared-022 batch — `tests/Database/TxRefusalTest.php` pins the
+refusal type's catch-compatibility (vendor parent), the constant-alias
+delegation and the message-only shape; `MysqlTxLockStateTest`'s two refusal
+arms now pin `TxRefusal::class` under the vendor catch and the ext-pdo
+suggestion tripwire reads the restated composer wording;
+`tests/Plugin/ManifestValidationErrorTest.php` gained the house alias arms
+(both spellings resolve to one declared class, construction routes
+byte-identically — the `Arr\SecretRedactor`/`QuotaExceeded` precedent) and a
+reflection pin that the DTO is not `Throwable`; `EnvelopeTest` pins
+`classifyVerdict()` against `classify()` over the whole decision table and
+`PasswordHasherTest` pins `hashOrRehashVerdict()->toPair()` against the
+legacy pair on all three arms; `CurlArrTransportValidationTest` follows the
+unified programmer-error type.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

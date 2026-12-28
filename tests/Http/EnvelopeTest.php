@@ -31,6 +31,7 @@ use PHPUnit\Framework\TestCase;
  * @license   MIT
  */
 #[CoversClass(Envelope::class)]
+#[CoversClass(\Phlix\Shared\Http\EnvelopeVerdict::class)]
 final class EnvelopeTest extends TestCase
 {
     public function testKindConstantsAreTheParseVocabularyLiterals(): void
@@ -360,5 +361,70 @@ final class EnvelopeTest extends TestCase
 
         self::assertSame($first, $second);
         self::assertSame($original, $body);
+    }
+
+    /**
+     * S-shared-022 (phlix-shared-031c) BC law: the shaped verdict is the
+     * SAME decision, not a second table. classifyVerdict() must agree with
+     * classify() on every arm of the decision table — kind, message and
+     * payload — and EnvelopeVerdict::toArray() must reproduce the legacy
+     * array key-for-key and in key order, so a consumer can adopt the
+     * object without rewriting the code that reads the array.
+     *
+     * @return array<string, array{int, array<array-key, mixed>}>
+     */
+    public static function verdictTableProvider(): array
+    {
+        return [
+            'unwrap' => [200, ['success' => true, 'data' => ['id' => 7]]],
+            'unwrap empty data' => [200, ['success' => true, 'data' => []]],
+            'unwrap list data' => [200, ['success' => true, 'data' => [1, 2, 3]]],
+            'invalid data' => [200, ['success' => true, 'data' => 'scalar']],
+            'success false with message' => [200, ['success' => false, 'message' => 'M', 'error' => 'E']],
+            'success false error only' => [200, ['success' => false, 'error' => 'E']],
+            'success false bare' => [200, ['success' => false]],
+            'bare no success' => [200, ['id' => 1]],
+            'bare list body' => [200, [1, 2]],
+            'bare success not boolean' => [200, ['success' => 'yes', 'data' => []]],
+            'bare success true no data' => [200, ['success' => true]],
+            'error non-2xx' => [500, ['error' => 'boom', 'message' => 'ignored']],
+            'error non-2xx no member' => [404, ['detail' => 'x']],
+            'error 199 edge' => [199, ['error' => 'e']],
+            'error 300 edge' => [300, ['error' => 'e']],
+        ];
+    }
+
+    /**
+     * @param int                     $status the response status of the arm
+     * @param array<array-key, mixed> $body   a decoded body hitting one arm
+     */
+    #[DataProvider('verdictTableProvider')]
+    public function testClassifyVerdictAgreesWithClassifyOnEveryArm(int $status, array $body): void
+    {
+        $legacy = Envelope::classify($status, $body);
+        $verdict = Envelope::classifyVerdict($status, $body);
+
+        self::assertSame($legacy, $verdict->toArray(), 'the shaped verdict must bridge back byte-identically');
+        self::assertSame(array_keys($legacy), array_keys($verdict->toArray()), 'key ORDER is part of the legacy shape');
+        self::assertSame($legacy['kind'], $verdict->kind);
+        self::assertSame($legacy['message'], $verdict->message);
+        self::assertSame($legacy['payload'], $verdict->payload);
+    }
+
+    public function testClassifyVerdictPredicatesCoverTheWholeVocabulary(): void
+    {
+        self::assertTrue(Envelope::classifyVerdict(200, ['success' => true, 'data' => []])->isUnwrap());
+        self::assertTrue(Envelope::classifyVerdict(200, ['id' => 1])->isBare());
+        self::assertTrue(Envelope::classifyVerdict(500, ['error' => 'boom'])->isError());
+        self::assertTrue(
+            Envelope::classifyVerdict(200, ['success' => true, 'data' => 'scalar'])->isInvalidData()
+        );
+
+        // Exactly one predicate answers true per arm — the four kinds are
+        // total and disjoint, the same law classify() is pinned to.
+        $unwrapped = Envelope::classifyVerdict(200, ['success' => true, 'data' => []]);
+        self::assertFalse($unwrapped->isBare());
+        self::assertFalse($unwrapped->isError());
+        self::assertFalse($unwrapped->isInvalidData());
     }
 }

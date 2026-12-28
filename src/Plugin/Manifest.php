@@ -30,7 +30,8 @@ use RuntimeException;
  *     `Phlix\Plugins\Manifest\ManifestSchema` validates). The validator
  *     consumes a `Manifest` via {@see self::getRawData()} and
  *     {@see self::getUnknownFields()} and emits a list of
- *     {@see ManifestValidationError}.
+ *     {@see ManifestValidationReport} (the canonical name of the DTO
+ *     historically published as `ManifestValidationError`).
  *
  * Unknown top-level fields are accepted at construction time but
  * preserved via {@see self::getUnknownFields()} so the validator can
@@ -229,7 +230,7 @@ class Manifest
             // PHP folds a decimal-integer-looking key ("42") to int 42, so the
             // `list<string>` promise needs the explicit cast: without it an
             // int reaches the strict-typed `string $field` of the consumer's
-            // ManifestValidationError and throws a TypeError. The cast is
+            // ManifestValidationReport and throws a TypeError. The cast is
             // wire-identical — the string form IS the key as written in JSON.
             $key = (string) $key;
             if (!in_array($key, self::KNOWN_TOP_LEVEL_KEYS, true)) {

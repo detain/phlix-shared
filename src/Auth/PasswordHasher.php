@@ -184,4 +184,29 @@ final class PasswordHasher
 
         return [self::hash($password), true];
     }
+
+    /**
+     * The same rehash-on-login law as {@see self::hashOrRehash()},
+     * returned as a shaped {@see PasswordRehashVerdict} instead of a
+     * positional pair.
+     *
+     * Added by S-shared-022 (phlix-shared-031c): the sibling kits ship
+     * shaped verdict DTOs and this is the composition's, so a login
+     * seam reads `$v->hash`/`$v->rehashed` rather than destructuring a
+     * pair a transposition still type-checks against. Purely additive —
+     * {@see self::hashOrRehash()} keeps its exact legacy shape for the
+     * live consumers, and {@see PasswordRehashVerdict::toPair()}
+     * reproduces it, so the BC window costs nothing at the tag roll.
+     *
+     * @return PasswordRehashVerdict `hash` is the credential to persist
+     *                               (the stored one when nothing
+     *                               changed) and `rehashed` whether it
+     *                               was re-minted
+     */
+    public static function hashOrRehashVerdict(string $password, string $stored): PasswordRehashVerdict
+    {
+        [$hash, $rehashed] = self::hashOrRehash($password, $stored);
+
+        return new PasswordRehashVerdict($hash, $rehashed);
+    }
 }

@@ -49,6 +49,7 @@ where they matter:
 | ID | What it tells you |
 | --- | --- |
 | `S-shared-10` | `Arr\SecretRedactor` moved to `Security\SecretRedactor`. The old name still resolves through a `class_alias` shim, so an existing `use` line keeps working. |
+| `S-shared-022` | `Plugin\ManifestValidationError` (a non-Throwable DTO) was promoted to `Plugin\ManifestValidationReport`; the old name still resolves through a `class_alias` shim, so an existing `use` line keeps working. Same step: the `Database\` mutex refusals became the published `TxRefusal` (a `PDOException` subclass — vendor catches keep catching), and `Http\Envelope`/`Auth\PasswordHasher` gained shaped verdict DTOs additively. |
 | `S-lastfm-18b` | `Security\SodiumTokenCipher` was lifted out of phlix-server's Trakt integration and stayed wire-compatible with the server original, so ciphertexts minted before the promotion still decrypt. |
 
 Where an ID sits inside a tool-pinned sentence — a `Status` census figure that
@@ -86,13 +87,19 @@ there to help you choose *which* class to depend on, not to get started.
 
 **v0.60.0** (`Phlix\Shared\Version::VERSION`). Schema censuses (`tests/VersionTest.php` pins these figures against the schema files, the Status section, and the tag): `schemas/server-settings.schema.json` carries 87 keys (51 `restart: true`, 36 `restart: false`), byte-identical between the working tip and the v0.59.0 tag; `schemas/hub-settings.schema.json` carries 20 keys at the working tip — in lockstep with `phlix-hub`'s `HubSettingsRepository::ALLOWED_KEYS` — up from 18 at v0.59.0 tag time: the `auth.cookie.*` pair added after the cut ships in v0.60.0. Cumulative surface:
 
-- `Phlix\Shared\Plugin\{LifecycleInterface, ConfigurableInterface, Manifest, ManifestType, ManifestValidationError, EventNameMap}`
+- `Phlix\Shared\Plugin\{LifecycleInterface, ConfigurableInterface, Manifest, ManifestType, ManifestValidationReport, EventNameMap}`
+  — the validation DTO is `ManifestValidationReport` (0.2.0+); S-shared-022 promoted it from the
+  `*Error` spelling (phlix-shared-031b — a non-Throwable DTO named `*Error` invites catch-misuse
+  against the package's `*Exception` law), and the old `ManifestValidationError` name stays
+  importable through a `class_alias` shim.
 - `Phlix\Shared\Events\{AbstractEvent, Playback\*, Library\*, Auth\*}` — 12 event DTOs.
-- `Phlix\Shared\Auth\{JwtClaims, ProviderInterface, AuthResult, UserInfo, SessionFamily, FamilyRefusalReason, GrantConsume, FamilyGrace, PasswordHasher}`
+- `Phlix\Shared\Auth\{JwtClaims, ProviderInterface, AuthResult, UserInfo, SessionFamily, FamilyRefusalReason, GrantConsume, FamilyGrace, PasswordHasher, PasswordRehashVerdict}`
   — `SessionFamily` is the claim/type/grace vocabulary (its `TYPE_*` constants alias `JwtClaims`);
   `FamilyRefusalReason`/`GrantConsume` are the session-family rotation enums and `FamilyGrace`
   the pure within-grace arithmetic; `PasswordHasher` is the argon2id SSOT seam with the
-  timing-burn dummy hash and burn-then-false `verify()` built in (0.56.0+).
+  timing-burn dummy hash and burn-then-false `verify()` built in (0.56.0+);
+  `PasswordRehashVerdict` is the shaped DTO over `hashOrRehash()` (S-shared-022, phlix-shared-031c —
+  named properties over the transposable positional pair; the pair stays published during the BC window).
 - `Phlix\Shared\Metadata\MetadataSourceInterface` — the typed contract a metadata-source plugin
   implements (`sourceName()`, `supportedMediaTypes()`, `search()`, `getDetails()`, `getImages()`) so
   the server's `SourceRegistry` can register/deregister it on plugin enable/disable without the old
@@ -178,7 +185,7 @@ there to help you choose *which* class to depend on, not to get started.
   and the SV-4.9 migration-ledger checksum kernel — its committed consumer-migration
   corpus-equality fixture proves kernel ≡ both repos' normalizers (the consumer
   real-DB ledger rehearsal legs stay per-repo).
-- `Phlix\Shared\Database\{MysqlTxLockState, TxEnd, MysqlRetryPolicy, MysqlRetryVerdict, TxLease}` —
+- `Phlix\Shared\Database\{MysqlTxLockState, TxEnd, MysqlRetryPolicy, MysqlRetryVerdict, TxLease, TxRefusal}` —
   the transaction-mutex machine family (0.58.0+): `MysqlTxLockState` is the
   Option-B ledger SSOT extracted from the server/hub TXMUTEX-A union (holder
   identity, nesting, the one-shot poison mark with cleared-on-reconnect, the
@@ -189,7 +196,11 @@ there to help you choose *which* class to depend on, not to get started.
   whole transaction; 1205 keeps it usable); and `TxLease` binds one coroutine
   to the ledger — state, coroutine id, park seam and push seam bound once —
   carrying the single begin ceremony the server and hub landed identically,
-  while the end ceremonies stay per-repo by design. The lock channel itself
+  while the end ceremonies stay per-repo by design. `TxRefusal` (S-shared-022,
+  phlix-shared-031a) is the published refusal type of the acquire arms: it
+  EXTENDS `PDOException`, so the estate's landed `catch (PDOException)` sites
+  keep catching while a consumer can now discriminate by class and read the
+  refusal texts off its published constants instead of string-matching. The lock channel itself
   stays consumer-side; the family is pure state and decision, zero I/O.
 - `Phlix\Shared\Database\RowMap` — the E-09 row-coercion family (0.59.0): key-narrowing
   `fromMixed()`/`listFromMixed()` plus the strict, numeric-coercive, scalar-cast,
@@ -211,10 +222,12 @@ there to help you choose *which* class to depend on, not to get started.
   exception (`MESSAGE_PREFIX` wire copy, rounded-up minutes `retryAfterMessage()`);
   the hub-only `multiWorkerNotice()` copy-verbatim advisory (emission stays consumer
   glue). `DbRateLimiter`/`RateLimitProfiles` deliberately stay per-repo.
-- `Phlix\Shared\Http\{Envelope, ErrorEnvelope, ReasonPhrases, StaticPathPolicy, TrustedProxyResolver, WebSocketHandshake}` —
+- `Phlix\Shared\Http\{Envelope, EnvelopeVerdict, ErrorEnvelope, ReasonPhrases, StaticPathPolicy, TrustedProxyResolver, WebSocketHandshake}` —
   the HTTP kernel family (0.57.0+): the `{error, code}`-plus-additive body law with
   the 429/503 shape builders and its parse-side twin `Envelope` (the client
-  envelope-classification decision table; 0.60.0+); the hub strict-empty reason law with a byte-faithful
+  envelope-classification decision table; 0.60.0+), whose verdict `EnvelopeVerdict`
+  shapes as a readonly DTO over the same table (S-shared-022, phlix-shared-031c —
+  `classifyVerdict()` is additive; `classify()` keeps its legacy array through the BC window); the hub strict-empty reason law with a byte-faithful
   copy of the vendored Workerman `PHRASES` table; the `php`/`map`/`tpl` static-deny
   vocabulary in the hub's public predicate shape; the SV-4.15 trusted-proxy/XFF
   resolver; and the `Sec-WebSocket-Protocol` string kit (bearer offer/token/echo-line
@@ -536,6 +549,9 @@ Disposition vocabulary:
 | `Console\JsonEnvelope` | 0.57.0 | frozen-for-hosts | no twin; canonical CLI envelope shape, exercised by this package's suite |
 | `Database\MigrationChecksum` | 0.57.0 | frozen-for-hosts | no twin; ledger checksum kernel, exercised by this package's suite |
 | `Database\MysqlRetryVerdict` | 0.58.0 | frozen-for-hosts | companion enum — reached through the adopted `MysqlRetryPolicy` surface |
+| `Database\TxRefusal` | next cut (S-shared-022) | frozen-for-hosts | companion refusal type of the adopted `MysqlTxLockState`/`TxLease` surface — extends `PDOException`, so landed vendor catches receive it today without any host edit; hosts adopt the class-discriminated catch at their own pace |
+| `Http\EnvelopeVerdict` | next cut (S-shared-022) | frozen-for-hosts | companion DTO of the adopted `Envelope` parse kernel — reached through the additive `Envelope::classifyVerdict()`; the live console consumer stays on the legacy `classify()` array through the BC window |
+| `Auth\PasswordRehashVerdict` | next cut (S-shared-022) | frozen-for-hosts | companion DTO of the adopted `PasswordHasher` seam — reached through the additive `hashOrRehashVerdict()`; the legacy positional pair stays published through the BC window |
 | `Auth\FamilyGrace` | 0.56.0 | frozen-for-hosts | no twin; session-family grace math published for host auth audits |
 | `Security\JwtTokenParts` | 0.56.0 | frozen-for-hosts | no twin; segment-split value type consumed by `Jwt` and plugin code |
 | `Support\PayloadAssert` | 0.11.1 | frozen-for-hosts | wire-DTO validation kernel (also used by tests) |

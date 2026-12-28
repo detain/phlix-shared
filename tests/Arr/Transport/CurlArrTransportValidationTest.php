@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Tests\Arr\Transport;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use Phlix\Shared\Arr\Transport\CurlArrTransport;
 use RuntimeException;
@@ -20,7 +21,12 @@ use RuntimeException;
  *
  * Tests the validation branches in request() for empty URL and empty method,
  * and the constructor's fail-fast on a non-positive response cap
- * (phlix-shared-032).
+ * (phlix-shared-032). The empty-URL/empty-method arms are programmer errors
+ * and speak the constructor's dialect (phlix-shared-031 / PHP-007,
+ * S-shared-022): InvalidArgumentException, not RuntimeException — a
+ * transport-level cURL failure stays a RuntimeException, and the message
+ * texts are unchanged so estate string-grammers (phlix-hub
+ * `RequestManager::ADD_PRE_ISSUE_REFUSALS`) keep matching.
  *
  * @package Phlix\Shared\Tests\Arr\Transport
  */
@@ -30,7 +36,7 @@ final class CurlArrTransportValidationTest extends TestCase
     {
         $transport = new CurlArrTransport();
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('empty request URL');
 
         $transport->request('GET', '', [], null);
@@ -40,7 +46,7 @@ final class CurlArrTransportValidationTest extends TestCase
     {
         $transport = new CurlArrTransport();
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('empty request method');
 
         $transport->request('', 'http://example.com/api', [], null);

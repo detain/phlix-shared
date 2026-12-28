@@ -13,7 +13,6 @@ namespace Phlix\Shared\Database;
 
 use InvalidArgumentException;
 use LogicException;
-use PDOException;
 
 /**
  * The transaction-mutex state machine, extracted from the estate union.
@@ -58,32 +57,33 @@ use PDOException;
  * keeps its extension and repo-specific arms and delegates the
  * bookkeeping here.
  *
- * PDOException posture (phlix-shared-036). The two refusal arms of
- * {@see self::acquire()} throw a bare `PDOException`, message-only.
- * That is the documented suggestion posture of composer.json, not an
- * oversight: the estate transaction-refusal surface is ONE dialect —
- * the landed server and hub arms catch `PDOException` around the begin
- * ceremony, and both re-throw their own `PDOException` carrying
- * {@see self::POISONED_COMMIT_MESSAGE} verbatim — so a shared-side
- * retype to a neutral base would silently miss live catch-sites and
- * force a coordinated server+hub release wave, and a
- * conditionally-parented class (extends PDOException when the
- * extension is loaded) additionally collides with this package's PSR-1
- * one-structure-per-file rule and its no-baseline phpstan/psalm bar,
- * which reject conditionally declared classes at their use sites.
+ * Refusal type posture (phlix-shared-036, restated by S-shared-022 /
+ * phlix-shared-031a). The two refusal arms of {@see self::acquire()}
+ * throw {@see TxRefusal}, a shared subclass OF `PDOException`,
+ * message-only. The subclass is what makes the estate's ONE refusal
+ * dialect distinguishable without a retype: the landed server and hub
+ * arms catch `PDOException` around the begin ceremony, and a
+ * `PDOException` subclass is caught by exactly those sites — so no live
+ * catch-site is missed and no coordinated server+hub release wave is
+ * owed, while a consumer that wants to tell a mutex refusal apart from
+ * a real driver fault catches {@see TxRefusal} or compares `$e::class`
+ * instead of string-matching. The three refusal texts are published as
+ * public constants on both this class and {@see TxRefusal} (there as
+ * constant aliases of the definitions here, which stay canonical).
  * Because the machine performs no I/O, ext-pdo correctly stays a
  * `suggest`: every verb except the two refusals runs on a PDO-less
  * runtime. The honest limit of that shape, stated here rather than
  * left to chance: a PDO-less consumer that TRIPS a refusal arm gets
- * `Error: Class "PDOException" not found` inside the error path.
- * A runtime without ext-pdo has no MySQL layer whose refusal this
- * could be — reach acquire() only through a park closure that answers
- * true, and treat a nested begin as the caller misuse it is. The
- * thrown type (the vendor class itself, not a subclass), the
- * message-only shape, and the composer `suggest` wording are pinned
- * together by the characterization suite, so code and documentation
- * cannot drift apart silently.
+ * `Error: Class "PDOException" not found` inside the error path — the
+ * refusal subclass loads its vendor parent. A runtime without ext-pdo
+ * has no MySQL layer whose refusal this could be — reach acquire() only
+ * through a park closure that answers true, and treat a nested begin as
+ * the caller misuse it is. The thrown type (the shared subclass, whose
+ * parent is the vendor class), the message-only shape, and the composer
+ * `suggest` wording are pinned together by the characterization suite,
+ * so code and documentation cannot drift apart silently.
  *
+ * @see TxRefusal        the published refusal type of acquire()
  * @see TxEnd            the verdicts the end-claims return
  * @see MysqlRetryPolicy the sibling decision table for the error path
  *
@@ -193,12 +193,15 @@ final class MysqlTxLockState
      *
      * @throws InvalidArgumentException on a non-coroutine id (callers
      *                                  with cid < 0 bypass the mutex)
-     * @throws PDOException             on nested-begin and cancellation
+     * @throws TxRefusal                on nested-begin and cancellation
      *                                  refusals, message-only for
      *                                  catch-shape parity with the
-     *                                  landed arms — the class-header
-     *                                  PDOException posture note is
-     *                                  the why of that typing
+     *                                  landed arms — TxRefusal extends
+     *                                  PDOException, so a landed
+     *                                  `catch (PDOException)` keeps
+     *                                  catching; the class-header
+     *                                  refusal-type posture is the why
+     *                                  of that typing
      */
     public function acquire(int $cid, callable $park): void
     {
@@ -210,14 +213,14 @@ final class MysqlTxLockState
 
         if ($this->holder === $cid) {
             if ($this->nesting > 0) {
-                throw new PDOException(self::NESTED_BEGIN_MESSAGE);
+                throw new TxRefusal(self::NESTED_BEGIN_MESSAGE);
             }
 
             return;
         }
 
         if (!$park()) {
-            throw new PDOException(self::CANCELLED_ACQUIRE_MESSAGE);
+            throw new TxRefusal(self::CANCELLED_ACQUIRE_MESSAGE);
         }
 
         $this->holder = $cid;

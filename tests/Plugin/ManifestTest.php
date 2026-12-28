@@ -13,7 +13,7 @@ namespace Phlix\Shared\Tests\Plugin;
 
 use Phlix\Shared\Plugin\Manifest;
 use Phlix\Shared\Plugin\ManifestType;
-use Phlix\Shared\Plugin\ManifestValidationError;
+use Phlix\Shared\Plugin\ManifestValidationReport;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -247,7 +247,7 @@ final class ManifestTest extends TestCase
 
         $fields = [];
         foreach ($unknown as $key) {
-            $fields[] = (new ManifestValidationError($key, 'unknown_field', 'x'))->toArray()['field'];
+            $fields[] = (new ManifestValidationReport($key, 'unknown_field', 'x'))->toArray()['field'];
         }
         $this->assertSame(
             '["42","extra","-7","08","-0","1.5"]',
