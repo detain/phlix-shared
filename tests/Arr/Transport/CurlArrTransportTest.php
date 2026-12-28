@@ -278,6 +278,89 @@ exit(0);
 PHP;
 
     /**
+     * Source of the loopback HTTP child used by the RESPONSE HEADERS pin
+     * below (finding shared-050 / S-shared-035). Same lifecycle discipline as
+     * SUCCESS_SERVER_SCRIPT — bind the reserved 127.0.0.1 port, report READY
+     * on stdout, log the SERVED witness to disk BEFORE each response
+     * (precedent witness law), idle accept of 5 s and a 20 s hard wall — with
+     * the two differences this pin requires: it answers exactly TWO requests,
+     * routed by path, and each response carries response headers of its own.
+     * `/ok` is a 200 with an `X-Ok` header (the success leg: the sink must
+     * populate on a normal response too, not only on the error the finding
+     * names); `/limited` is a 429 carrying `Retry-After: 7` — the header the
+     * finding says was invisible to the client, served here over a real
+     * socket so the conviction is that libcurl's header channel reaches the
+     * documented return key, not that a fake was written to agree with it.
+     */
+    private const RETRY_AFTER_SERVER_SCRIPT = <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$port = (int) ($argv[1] ?? 0);
+$witnessPath = (string) ($argv[2] ?? '');
+if ($port <= 0 || $witnessPath === '') {
+    fwrite(STDERR, "usage: <port> <witnessPath>\n");
+    exit(1);
+}
+
+$listener = @stream_socket_server('tcp://127.0.0.1:' . $port, $errno, $errstr);
+if ($listener === false) {
+    fwrite(STDERR, "bind fail $errno $errstr\n");
+    exit(1);
+}
+fwrite(STDOUT, "READY\n");
+
+$served = 0;
+$deadline = time() + 20;
+while ($served < 2 && time() < $deadline) {
+    $connection = @stream_socket_accept($listener, 5);
+    if ($connection === false) {
+        break;
+    }
+    stream_set_timeout($connection, 3);
+
+    $requestLine = fgets($connection, 1024);
+    if ($requestLine === false) {
+        fclose($connection);
+        break;
+    }
+    $path = trim(explode(' ', (string) $requestLine)[1] ?? '/');
+
+    // Drain the request headers so the client sees a well-formed exchange.
+    while (($headerLine = fgets($connection, 1024)) !== false && $headerLine !== "\r\n") {
+        // no-op: the response is chosen by path alone
+    }
+
+    if ($path === '/limited') {
+        $body = '{"error":"too many requests"}';
+        $response = "HTTP/1.1 429 Too Many Requests\r\n"
+            . "Content-Type: application/json\r\n"
+            . "Retry-After: 7\r\n"
+            . "X-RateLimit-Remaining: 0\r\n"
+            . "Content-Length: " . strlen($body) . "\r\n"
+            . "Connection: close\r\n"
+            . "\r\n" . $body;
+    } else {
+        $body = '{"ok":true}';
+        $response = "HTTP/1.1 200 OK\r\n"
+            . "Content-Type: application/json\r\n"
+            . "X-Ok: yes\r\n"
+            . "Content-Length: " . strlen($body) . "\r\n"
+            . "Connection: close\r\n"
+            . "\r\n" . $body;
+    }
+
+    file_put_contents($witnessPath, "SERVED|$path|\n", FILE_APPEND);
+    $served++;
+    fwrite($connection, $response);
+    fclose($connection);
+}
+
+fclose($listener);
+exit(0);
+PHP;
+
+    /**
      * Tests that the transport rejects file:// URLs via protocol pinning.
      * cURL should fail because CURLOPT_PROTOCOLS is set to HTTP|HTTPS only.
      */
@@ -1416,5 +1499,438 @@ PHP;
             }
             @rmdir($dir);
         }
+    }
+
+    /**
+     * RESPONSE HEADERS (finding shared-050 / S-shared-035) — option-set pin:
+     * the header sink is stated in the restated-every-option doctrine like
+     * every other security- and shape-relevant option, never inherited.
+     */
+    public function test_the_header_sink_is_pinned_in_the_option_set(): void
+    {
+        $build = new \ReflectionMethod(CurlArrTransport::class, 'buildOptions');
+        /** @var array<int, mixed> $options */
+        $options = $build->invoke(new CurlArrTransport(), 'GET', 'https://arr.example/api', [], null);
+
+        $this->assertArrayHasKey(
+            CURLOPT_HEADERFUNCTION,
+            $options,
+            'the transport must install a header sink or the documented headers key is always empty'
+        );
+        $this->assertInstanceOf(\Closure::class, $options[CURLOPT_HEADERFUNCTION]);
+    }
+
+    /**
+     * RESPONSE HEADERS — sink parsing unit pin: names keep their received
+     * spelling, values lose the line terminator, a same-spelling repeat
+     * keeps the last value while case-differing spellings survive as
+     * distinct keys (collapsing them is the reader's case-insensitive job,
+     * pinned by the 429 provider below), a colon-less line contributes
+     * nothing, the callback answers the byte count libcurl requires, and a
+     * second status line (an informational 1xx block) resets the
+     * collection so only the FINAL block survives.
+     */
+    public function test_the_header_sink_collects_the_final_block(): void
+    {
+        $transport = new CurlArrTransport();
+        $collect = new \ReflectionMethod(CurlArrTransport::class, 'collectHeader');
+        $read = new \ReflectionProperty(CurlArrTransport::class, 'responseHeaders');
+
+        $lines = [
+            "HTTP/1.1 100 Continue\r\n",
+            "X-Early: dropped\r\n",
+            "HTTP/1.1 429 Too Many Requests\r\n",
+            "Retry-After: 120\r\n",
+            "Retry-After: 7\r\n",
+            "retry-after: 9\r\n",
+            "X-RateLimit-Remaining: 0\r\n",
+            "\r\n",
+        ];
+
+        foreach ($lines as $line) {
+            $collect->invoke($transport, null, $line);
+        }
+
+        $this->assertSame(
+            ['Retry-After' => '7', 'retry-after' => '9', 'X-RateLimit-Remaining' => '0'],
+            $read->getValue($transport),
+            'the final status block only, same-spelling repeat keeps the last value, '
+                . 'spellings differing by case survive as distinct keys for the reader to collapse'
+        );
+    }
+
+    /**
+     * RESPONSE HEADERS — the byte-count law stated on its own: every call
+     * returns exactly the bytes of the line it was handed, because a short
+     * count aborts the transfer with CURLE_WRITE_ERROR and a header sink
+     * that killed requests would have made the whole seam unusable.
+     */
+    public function test_the_header_sink_answers_the_full_line_length(): void
+    {
+        $transport = new CurlArrTransport();
+        $collect = new \ReflectionMethod(CurlArrTransport::class, 'collectHeader');
+
+        foreach (["HTTP/1.1 200 OK\r\n", "X-A: 1\r\n", "\r\n", "No-Colon-Line\r\n"] as $line) {
+            $this->assertSame(
+                strlen($line),
+                $collect->invoke($transport, null, $line),
+                'the sink must consume every byte of the line it receives'
+            );
+        }
+    }
+
+    /**
+     * RESPONSE HEADERS — end-to-end conviction over a real socket (seat
+     * acceptance: "blocking transport populates"): one transport runs TWO
+     * transfers against the loopback witness server. The 200 leg proves the
+     * key populates on an ordinary success (the finding is about the seam,
+     * not only about 429s); the 429 leg proves the Retry-After the finding
+     * says was invisible now arrives in the documented shape. The witness
+     * lines are logged before each response (precedent witness law), so a
+     * served line proves the bytes crossed a live socket.
+     *
+     * Hermetic: php child (proc_open, killed in finally) on a reserved
+     * ephemeral 127.0.0.1 port; no DNS, no external network is ever touched.
+     */
+    public function test_response_headers_reach_the_return_shape_over_a_real_socket(): void
+    {
+        $dir = sys_get_temp_dir() . '/curl-headers-e2e-' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0700) && !is_dir($dir)) {
+            $this->fail("could not create the scratch dir $dir");
+        }
+
+        $scriptPath = $dir . '/retry_after_server.php';
+        $witnessPath = $dir . '/served.log';
+
+        /** @var resource|false $process */
+        $process = false;
+        /** @var array<int, mixed> $pipes */
+        $pipes = [];
+
+        try {
+            $port = $this->reserveLoopbackPort();
+
+            if (
+                file_put_contents($scriptPath, self::RETRY_AFTER_SERVER_SCRIPT) === false
+                || file_put_contents($witnessPath, '') === false
+            ) {
+                $this->fail("could not seed the scratch dir $dir");
+            }
+
+            $process = proc_open(
+                [PHP_BINARY, $scriptPath, (string) $port, $witnessPath],
+                [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['pipe', 'w'],
+                    2 => ['pipe', 'w'],
+                ],
+                $pipes
+            );
+            if (!is_resource($process)) {
+                $this->fail('could not start the loopback retry-after server child');
+            }
+
+            $ready = is_resource($pipes[1] ?? null) ? fgets($pipes[1]) : false;
+            if ($ready !== "READY\n") {
+                $stderr = is_resource($pipes[2] ?? null) ? (string) stream_get_contents($pipes[2]) : '';
+                $this->fail('retry-after server child never reported READY; stderr: ' . $stderr);
+            }
+
+            $transport = new CurlArrTransport(5, 2);
+
+            $ok = $transport->request('GET', 'http://127.0.0.1:' . $port . '/ok', [], null);
+            $limited = $transport->request('GET', 'http://127.0.0.1:' . $port . '/limited', [], null);
+
+            $this->assertSame(200, $ok['status']);
+            $expectedOkHeaders = [
+                'Content-Type' => 'application/json',
+                'X-Ok' => 'yes',
+                'Content-Length' => '11',
+                'Connection' => 'close',
+            ];
+            $this->assertSame(
+                $expectedOkHeaders,
+                $ok['headers'],
+                'a success response must carry its headers too'
+            );
+
+            $this->assertSame(429, $limited['status']);
+            $this->assertSame('{"error":"too many requests"}', $limited['body']);
+            $this->assertArrayHasKey('Retry-After', $limited['headers']);
+            $this->assertSame('7', $limited['headers']['Retry-After']);
+            $this->assertSame('0', $limited['headers']['X-RateLimit-Remaining']);
+
+            $this->assertSame(
+                2,
+                substr_count((string) file_get_contents($witnessPath), 'SERVED|'),
+                'the loopback server must have answered both transfers'
+            );
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach (['retry_after_server.php', 'served.log'] as $artifact) {
+                if (is_file($dir . '/' . $artifact)) {
+                    unlink($dir . '/' . $artifact);
+                }
+            }
+            @rmdir($dir);
+        }
+    }
+
+    /**
+     * RESPONSE HEADERS — the full chain the finding is about: a real client
+     * over the REAL blocking transport against the loopback 429 must name
+     * the rate limit and carry the server's hint. Nothing in an injected
+     * double can convict this leg; it needs libcurl's header channel and
+     * the client's dispatch to agree.
+     */
+    public function test_a_429_over_a_real_socket_surfaces_the_retry_after_hint(): void
+    {
+        $dir = sys_get_temp_dir() . '/curl-429-client-' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0700) && !is_dir($dir)) {
+            $this->fail("could not create the scratch dir $dir");
+        }
+
+        $scriptPath = $dir . '/retry_after_server.php';
+        $witnessPath = $dir . '/served.log';
+
+        /** @var resource|false $process */
+        $process = false;
+        /** @var array<int, mixed> $pipes */
+        $pipes = [];
+
+        try {
+            $port = $this->reserveLoopbackPort();
+
+            if (
+                file_put_contents($scriptPath, self::RETRY_AFTER_SERVER_SCRIPT) === false
+                || file_put_contents($witnessPath, '') === false
+            ) {
+                $this->fail("could not seed the scratch dir $dir");
+            }
+
+            $process = proc_open(
+                [PHP_BINARY, $scriptPath, (string) $port, $witnessPath],
+                [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['pipe', 'w'],
+                    2 => ['pipe', 'w'],
+                ],
+                $pipes
+            );
+            if (!is_resource($process)) {
+                $this->fail('could not start the loopback retry-after server child');
+            }
+
+            $ready = is_resource($pipes[1] ?? null) ? fgets($pipes[1]) : false;
+            if ($ready !== "READY\n") {
+                $stderr = is_resource($pipes[2] ?? null) ? (string) stream_get_contents($pipes[2]) : '';
+                $this->fail('retry-after server child never reported READY; stderr: ' . $stderr);
+            }
+
+            $client = $this->probeClientWithBaseUrl(
+                'http://127.0.0.1:' . $port,
+                new CurlArrTransport(5, 2)
+            );
+
+            try {
+                $client->probe('/limited');
+                $this->fail('Expected RuntimeException for HTTP 429.');
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString('Probe API rate limited (429)', $e->getMessage());
+                $this->assertStringContainsString('retry after 7s', $e->getMessage());
+            }
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach (['retry_after_server.php', 'served.log'] as $artifact) {
+                if (is_file($dir . '/' . $artifact)) {
+                    unlink($dir . '/' . $artifact);
+                }
+            }
+            @rmdir($dir);
+        }
+    }
+
+    /**
+     * Additive-contract pin (seat acceptance: "injected doubles keep
+     * working"): a transport that returns the PRE-STEP two-key shape — no
+     * headers key at all, exactly what every consumer transport written
+     * before this step returns — must still be accepted by the seam. The
+     * 429 dispatch still fires (the classification is header-independent);
+     * only the hint is missing. This is the anti-over-tightening leg: the
+     * fix validates the shape, it never narrows what it accepts.
+     */
+    public function test_a_pre_step_two_key_double_still_works_on_a_429(): void
+    {
+        $transport = new class implements ArrTransportInterface {
+            /**
+             * @param array<string> $headers
+             *
+             * @return array{status:int, body:string}
+             */
+            public function request(string $method, string $url, array $headers, ?string $body): array
+            {
+                return ['status' => 429, 'body' => '{"error":"slow down"}'];
+            }
+        };
+
+        try {
+            $this->probeClient($transport)->probe('/api/v3/ping');
+            $this->fail('Expected RuntimeException for HTTP 429.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Probe API rate limited (429)', $e->getMessage());
+            $this->assertStringNotContainsString('retry after', $e->getMessage());
+            $this->assertStringContainsString('slow down', $e->getMessage());
+        }
+    }
+
+    /**
+     * A present-but-malformed headers key breaks the documented shape and
+     * must fail loud at the same seam as the two original keys
+     * (phlix-shared-033 posture extended to the additive key) — never be
+     * read as a header set.
+     */
+    public function test_a_non_array_headers_key_fails_loud_at_the_seam(): void
+    {
+        $transport = new class implements ArrTransportInterface {
+            /**
+             * @param array<string> $headers
+             *
+             * @return array<array-key, mixed>
+             */
+            public function request(string $method, string $url, array $headers, ?string $body): array
+            {
+                return ['status' => 200, 'body' => '[]', 'headers' => 'Retry-After: 7'];
+            }
+        };
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'Probe transport returned an invalid response shape: "headers" must be an array when present'
+        );
+
+        $this->probeClient($transport)->probe('/api/v3/ping');
+    }
+
+    /**
+     * The client-side hint arms, driven through the in-repo double with
+     * headers populated: delta-seconds, case-insensitive name match, the
+     * HTTP-date form converted to seconds-from-now, a past date clamped to
+     * 0, and an unreadable value that contributes no hint at all.
+     *
+     * @return array<string, array{array<string,string>, string}>
+     *         [canned response headers, the message fragment demanded]
+     */
+    public static function retryAfterHintProvider(): array
+    {
+        return [
+            'delta-seconds' => [['Retry-After' => '120'], 'retry after 120s'],
+            'lower-case name (RFC 9110 5.1)' => [['retry-after' => '45'], 'retry after 45s'],
+            'mixed-case name' => [['RETRY-AFTER' => '9'], 'retry after 9s'],
+            'zero is a real hint' => [['Retry-After' => '0'], 'retry after 0s'],
+            'http-date in the past clamps to 0' => [
+                ['Retry-After' => 'Wed, 21 Oct 2015 07:28:00 GMT'],
+                'retry after 0s',
+            ],
+            'unparseable value yields no hint' => [['Retry-After' => 'soon-ish'], 'Probe API rate limited (429)'],
+            'empty value yields no hint' => [['Retry-After' => '  '], 'Probe API rate limited (429)'],
+            'other headers only, no hint' => [['X-RateLimit-Remaining' => '0'], 'Probe API rate limited (429)'],
+        ];
+    }
+
+    /**
+     * @param array<string,string> $headers The canned response headers.
+     * @param string $expected The message fragment the 429 arm must carry.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('retryAfterHintProvider')]
+    public function test_the_429_arm_reports_the_retry_after_hint(array $headers, string $expected): void
+    {
+        $client = $this->probeClient(new FakeArrTransport(429, '{}', $headers));
+
+        try {
+            $client->probe('/api/v3/ping');
+            $this->fail('Expected RuntimeException for HTTP 429.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString($expected, $e->getMessage());
+        }
+    }
+
+    /**
+     * The HTTP-date form of Retry-After (RFC 9110 §10.2.3), on its own
+     * because it is the one leg whose expected value depends on the wall
+     * clock: a date 30 s out must report a positive seconds-from-now in
+     * the 25..30 band, which is the conversion working — a raw strtotime
+     * epoch leaking into the message would be ten digits.
+     */
+    public function test_an_http_date_retry_after_becomes_seconds_from_now(): void
+    {
+        $headers = ['Retry-After' => gmdate('D, d M Y H:i:s', time() + 30) . ' GMT'];
+        $message = '';
+
+        try {
+            $this->probeClient(new FakeArrTransport(429, '{}', $headers))->probe('/api/v3/ping');
+            $this->fail('Expected RuntimeException for HTTP 429.');
+        } catch (RuntimeException $e) {
+            $message = $e->getMessage();
+        }
+
+        $this->assertMatchesRegularExpression('/retry after (2[5-9]|30)s/', $message, $message);
+    }
+
+    /**
+     * Anti-over-tightening on the success path: a 2xx whose transport
+     * surfaced headers is consumed exactly as before the step — the extra
+     * key is data the client ignores on success, never a reason to refuse.
+     */
+    public function test_headers_on_a_success_response_change_nothing(): void
+    {
+        $decoded = $this->probeClient(new FakeArrTransport(200, '{"ok":true}', ['X-Trace' => 'abc']))
+            ->probe('/api/v3/ping');
+
+        $this->assertSame(['ok' => true], $decoded);
+    }
+
+    /**
+     * Anti-rot (S-shared-035): the disproven premise the interface used to
+     * state as a reason for the TrashGuidesProvider seam to stay separate —
+     * "request() here carries no response headers" — must not come back,
+     * and the header law must be stated where consumers read it: on the
+     * interface return shape and on the transport class.
+     */
+    public function test_the_header_law_is_stated_on_the_shipped_surfaces(): void
+    {
+        $iface = (string) (new \ReflectionClass(ArrTransportInterface::class))->getDocComment();
+        $ifaceMethod = (string) (new \ReflectionMethod(ArrTransportInterface::class, 'request'))->getDocComment();
+        $transport = (string) (new \ReflectionClass(CurlArrTransport::class))->getDocComment();
+        $client = (string) (new \ReflectionClass(AbstractArrClient::class))->getDocComment();
+
+        $this->assertStringNotContainsString(
+            'carries no response headers',
+            $iface,
+            'the retired justification must not re-enter the interface'
+        );
+        $shapeClaim = 'array{status:int, body:string, headers?:array<string,string>}';
+        $this->assertStringContainsString($shapeClaim, $ifaceMethod);
+        $this->assertStringContainsString('additive', $ifaceMethod);
+        $this->assertStringContainsString('RESPONSE HEADERS', $transport);
+        $this->assertStringContainsString('CURLOPT_HEADERFUNCTION', $transport);
+        $this->assertStringContainsString('shared-050', $transport);
+        $this->assertStringContainsString('RESPONSE-SHAPE LAW', $client);
+        $this->assertStringContainsString('shared-050', $client);
     }
 }

@@ -14,6 +14,7 @@ namespace Phlix\Shared\Arr;
 use Phlix\Shared\Arr\Transport\ArrTransportInterface;
 use Phlix\Shared\Arr\Transport\CurlArrTransport;
 use Phlix\Shared\Security\SecretRedactor;
+use Phlix\Shared\Support\Clock;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 
@@ -49,6 +50,20 @@ use RuntimeException;
  * additionally serializes on one process-wide handle behind a fail-loud
  * in-flight guard (see {@see CurlArrTransport}). See
  * {@see ArrTransportInterface}.
+ *
+ * RESPONSE-SHAPE LAW (finding shared-050 / step S-shared-035) — the seam
+ * answers `array{status:int, body:string, headers?:array<string,string>}`.
+ * `status` and `body` are enforced at the boundary (phlix-shared-033) and
+ * `headers` is the ADDITIVE third key, optional in the type exactly
+ * because absence is legal: it reads as an empty header set, while
+ * present-but-not-an-array fails loud at the same seam. That asymmetry is
+ * deliberate and is the whole compatibility story — a consumer transport
+ * written before this step still satisfies the contract, it just cannot
+ * surface a `Retry-After`, and the 429 arm names the rate limit without
+ * the hint rather than refusing the response. An async transport
+ * (phlix-server's `WorkermanArrTransport`, phlix-hub's
+ * `CoroutineArrTransport`) must add the key in lockstep to give its host
+ * the same 429 hint; until it does, its hosts see the hint-less message.
  *
  * @package Phlix\Shared\Arr
  * @since 0.4.0
@@ -254,9 +269,12 @@ abstract class AbstractArrClient
      *     narrowed per-endpoint shape on their public methods, and consumers must
      *     treat this level as untyped until they do.
      * @throws RuntimeException On network or HTTP errors, a transport
-     *     response that violates the {status:int, body:string} shape, a
-     *     non-2xx status outside the named arms (phlix-shared-013), or a
-     *     success body that is not decodable JSON.
+     *     response that violates the {status:int, body:string} shape (or a
+     *     present-but-non-array headers key, S-shared-035), a 429 whose
+     *     message carries the transport's Retry-After when one was
+     *     surfaced (finding shared-050), a non-2xx status outside the
+     *     named arms (phlix-shared-013), or a success body that is not
+     *     decodable JSON.
      */
     private function request(string $method, string $path, ?array $body): array
     {
@@ -290,8 +308,46 @@ abstract class AbstractArrClient
             );
         }
 
+        // S-shared-035 (finding shared-050): `headers` is the additive third
+        // key of the seam. Absent — every pre-step transport, in-repo or
+        // consumer — is a legal empty header set, so injected doubles keep
+        // working untouched; present-but-not-an-array violates the
+        // documented shape and fails loud at the same seam as the two
+        // original keys.
+        $responseHeaders = $response['headers'] ?? [];
+        if (!is_array($responseHeaders)) {
+            throw new RuntimeException(
+                $vendor . ' transport returned an invalid response shape: '
+                . '"headers" must be an array when present'
+            );
+        }
+
         if ($httpCode === 401) {
             throw new RuntimeException($vendor . ' API authentication failed (401)');
+        }
+
+        // 429 rate-limit arm (finding shared-050 / S-shared-035): RFC 6585
+        // puts the backoff hint in the Retry-After header, which until this
+        // step the seam never carried — a 429 was indistinguishable from
+        // any other >=400. Header names are case-insensitive (RFC 9110
+        // §5.1), so the lookup compares case-insensitively rather than
+        // trusting one spelling; the delta-seconds form is
+        // clamped at 0 and an HTTP-date is reported as seconds-from-now
+        // (also clamped). The capped body excerpt rides exactly as the
+        // generic >=400 arm below appends it (same redaction-before-cap
+        // law), so the only behavior moves are the named classification
+        // and the hint when a transport surfaced one. When it surfaced
+        // none — the honest posture of every pre-step transport, whose
+        // doubles carry no headers key at all — the message simply omits
+        // the hint: injected doubles keep working (the acceptance law) and
+        // nothing downstream has to special-case the absence.
+        if ($httpCode === 429) {
+            $retryAfter = self::retryAfterFromHeaders($responseHeaders);
+            throw new RuntimeException(
+                $vendor . ' API rate limited (429)'
+                . ($retryAfter === null ? '' : ' — retry after ' . $retryAfter . 's')
+                . $this->detailFromBody(SecretRedactor::redact($responseBody, $this->apiKey))
+            );
         }
 
         if ($httpCode === 404) {
@@ -371,6 +427,62 @@ abstract class AbstractArrClient
         }
 
         return $decoded;
+    }
+
+    /**
+     * The Retry-After hint a transport surfaced, in whole seconds —
+     * the 429 arm of request() (finding shared-050 / S-shared-035).
+     *
+     * Case-insensitive name match (RFC 9110 §5.1: field names are
+     * case-insensitive, and a third-party transport is free to spell the
+     * key however its wire did). Both RFC 9110 §10.2.3 forms are honored:
+     * delta-seconds (`Retry-After: 120`) and HTTP-date
+     * (`Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`), the latter converted
+     * to seconds-from-now. A value in either form that resolves below zero
+     * (a past date, a malformed number) collapses to 0 — the header can
+     * never ask the client to back off for a negative duration.
+     *
+     * @param array<array-key, mixed> $headers The transport's response-header
+     *     map, already shape-guarded by the caller. Mixed at the boundary
+     *     on purpose: a third-party transport's phpdoc cannot be trusted,
+     *     so every leg validates what it reads rather than assuming it.
+     * @return int|null Seconds to wait, or null when no usable hint arrived.
+     */
+    private static function retryAfterFromHeaders(array $headers): ?int
+    {
+        $raw = null;
+        /** @psalm-suppress MixedAssignment - $headers is array<array-key,mixed> by the
+         *  widened boundary contract (phlix-shared-033 posture): a third-party
+         *  transport's phpdoc cannot be trusted, so every leg reads mixed and
+         *  validates below rather than assuming the declared shape. */
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || strcasecmp($name, 'Retry-After') !== 0) {
+                continue;
+            }
+            // A later spelling wins the read: the sink keeps case-differing
+            // spellings as distinct keys, so this loop — the reader — is
+            // where Retry-After collapses, and the last one it sees is the
+            // one reported. A non-string value (a transport that handed
+            // back an array or null) is not a hint we can read — skip it.
+            if (is_string($value)) {
+                $raw = trim($value);
+            }
+        }
+
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        if (preg_match('/^\d+$/', $raw) === 1) {
+            return max(0, (int) $raw);
+        }
+
+        $when = strtotime($raw);
+        if ($when === false) {
+            return null;
+        }
+
+        return max(0, $when - Clock::unixSec());
     }
 
     /**

@@ -96,6 +96,21 @@ use RuntimeException;
  * c-ares is unavailable, DNS resolution itself runs outside the timeout —
  * the connect-phase bound then covers the TCP+TLS handshake only.
  *
+ * RESPONSE HEADERS (finding shared-050 / step S-shared-035) — a
+ * `CURLOPT_HEADERFUNCTION` sink collects the final status block's headers
+ * into the documented `headers` return key, so a `Retry-After` on a 429
+ * reaches {@see \Phlix\Shared\Arr\AbstractArrClient} instead of dying on
+ * the wire. Names keep their received spelling (the client looks them up
+ * case-insensitively, per RFC 9110 §5.1); a name repeated with the same
+ * spelling keeps the last value and case-differing spellings all survive
+ * as distinct keys; the status line is not stored, and when an
+ * informational (1xx) status line arrives mid-block the collection resets
+ * so only the FINAL response block survives — the status the client
+ * dispatches on is the last status line libcurl saw, and its headers are
+ * the ones collected here. Header bytes are never capped by the body cap:
+ * the cap counts what WRITEFUNCTION accepts, and libcurl feeds headers
+ * through this separate sink.
+ *
  * @package Phlix\Shared\Arr\Transport
  * @since 0.11.0
  */
@@ -128,6 +143,10 @@ final class CurlArrTransport implements ArrTransportInterface
 
     /** @var bool Set when the sink refused a chunk — the response cap was hit. */
     private bool $responseOverflow = false;
+
+    /** @var array<string,string> Response headers collected by the current
+     *    transfer's header sink (final status block only). */
+    private array $responseHeaders = [];
 
     /**
      * @param int $timeout Overall request timeout in seconds.
@@ -167,7 +186,7 @@ final class CurlArrTransport implements ArrTransportInterface
      * {@inheritDoc}
      *
      * @param array<string> $headers
-     * @return array{status:int, body:string}
+     * @return array{status:int, body:string, headers:array<string,string>}
      * @throws InvalidArgumentException On a programmer-error arm: an empty
      *     request URL or method is caller misuse, the same class of fault
      *     the constructor's non-positive-cap refusal names, and the two
@@ -203,6 +222,7 @@ final class CurlArrTransport implements ArrTransportInterface
             $this->receivedBytes = 0;
             $this->responseBody = '';
             $this->responseOverflow = false;
+            $this->responseHeaders = [];
 
             $options = $this->buildOptions($method, $url, $headers, $body);
 
@@ -251,7 +271,11 @@ final class CurlArrTransport implements ArrTransportInterface
                 throw new RuntimeException('cURL error: ' . $curlError, $curlErrno);
             }
 
-            return ['status' => $httpCode, 'body' => $this->responseBody];
+            return [
+                'status' => $httpCode,
+                'body' => $this->responseBody,
+                'headers' => $this->responseHeaders,
+            ];
         } finally {
             self::$inFlight = false;
         }
@@ -299,6 +323,50 @@ final class CurlArrTransport implements ArrTransportInterface
         $this->responseBody .= $chunk;
 
         return $size;
+    }
+
+    /**
+     * Header sink for CURLOPT_HEADERFUNCTION (finding shared-050 / S-shared-035).
+     *
+     * Collects the response headers of the FINAL status block into
+     * {@see self::$responseHeaders} as name => value. libcurl calls this
+     * callback once per header line of every block it sees — including a
+     * 1xx informational block ahead of the real response — so a status
+     * line arriving here resets the collection: whatever headers belonged
+     * to an earlier (informational) block are dropped, and the set that
+     * survives is the one the returned status was sent with. Names keep
+     * their received spelling (the client matches them case-insensitively,
+     * per RFC 9110 §5.1); a name repeated with the SAME spelling keeps the
+     * last value, while spellings differing only by case all survive as
+     * distinct keys — collapsing them is the reader's case-insensitive job,
+     * not this sink's, because a reader must never have to guess whether
+     * the transport already rewrote what the server sent. A line
+     * with no colon (the block's blank terminator, or an obs-fold
+     * continuation we do not model) contributes nothing. The return value
+     * must be the byte count consumed — returning anything else aborts
+     * the transfer.
+     *
+     * @param mixed $handle The cURL handle passed by the extension (unused).
+     * @param string $headerLine One raw header line, CRLF included.
+     * @return int Bytes consumed from the header block.
+     */
+    private function collectHeader(mixed $handle, string $headerLine): int
+    {
+        $line = rtrim($headerLine, "\r\n");
+        if (str_starts_with(strtolower($line), 'http/')) {
+            // Status line: start the new block's collection clean.
+            $this->responseHeaders = [];
+        } else {
+            $colon = strpos($line, ':');
+            if ($colon !== false) {
+                $name = trim(substr($line, 0, $colon));
+                if ($name !== '') {
+                    $this->responseHeaders[$name] = trim(substr($line, $colon + 1));
+                }
+            }
+        }
+
+        return strlen($headerLine);
     }
 
     /**
@@ -354,6 +422,12 @@ final class CurlArrTransport implements ArrTransportInterface
             // Capped response sink (phlix-shared-032): body arrives through
             // writeChunk(), bounded by $maxResponseBytes there.
             CURLOPT_WRITEFUNCTION => \Closure::fromCallable([$this, 'writeChunk']),
+            // Response-header sink (finding shared-050 / S-shared-035):
+            // headers arrive through collectHeader() on a SEPARATE channel,
+            // so the body cap never counts them and a Retry-After reaches
+            // the caller. Set alongside the body sink in the restated
+            // option set, never inherited.
+            CURLOPT_HEADERFUNCTION => \Closure::fromCallable([$this, 'collectHeader']),
         ];
 
         if ($method === 'POST') {
