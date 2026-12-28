@@ -47,13 +47,17 @@ use function unpack;
 final class FrameCodecTest extends TestCase
 {
     /** md5 over the concatenated encode() output of the full corpus below. */
-    public const WIRE_CORPUS_MD5 = '5d8d822e99c0d6a205f7702526f17fc2';
+    public const WIRE_CORPUS_MD5 = '0872b987ce70766e86dc005f7de42526';
 
-    /** Corpus frame count: 18 enum cases x 4 seq values x 7 payload shapes. */
-    public const WIRE_CORPUS_FRAMES = 504;
+    /**
+     * Corpus frame count: 16 encodable enum cases x 4 seq values x 7 payload
+     * shapes. HELLO/HELLO_ACK are excluded because encode() refuses them —
+     * the handshake is JSON text, never a binary frame (shared-051).
+     */
+    public const WIRE_CORPUS_FRAMES = 448;
 
     /** Total wire bytes of the concatenated corpus (count pin, see class docblock). */
-    public const WIRE_CORPUS_BYTES = 151637;
+    public const WIRE_CORPUS_BYTES = 134805;
 
     /** Exact HELLO JSON bytes emitted by encodeHello() on the corpus input. */
     public const HELLO_EXACT =
@@ -73,6 +77,13 @@ final class FrameCodecTest extends TestCase
         $frames = 0;
 
         foreach (RelayFrameType::cases() as $type) {
+            // HELLO/HELLO_ACK are refused by encode() (shared-051): the
+            // handshake rides JSON text via encodeHello()/encodeHelloAck(),
+            // which the two legs appended below cover.
+            if ($type === RelayFrameType::HELLO || $type === RelayFrameType::HELLO_ACK) {
+                continue;
+            }
+
             foreach (self::corpusSeqs() as $seq) {
                 foreach (self::corpusPayloads() as $payload) {
                     $concat .= FrameCodec::encode($type, $seq, $payload);
@@ -117,7 +128,6 @@ final class FrameCodecTest extends TestCase
                 "\x00\xFF",
                 'ffffffff12000200ff',
             ],
-            'hello-ack-opcode-binary' => [RelayFrameType::HELLO_ACK, 1, 'x', '0000000102000178'],
         ];
     }
 
@@ -131,6 +141,32 @@ final class FrameCodecTest extends TestCase
         $this->assertSame($expectedHex, bin2hex(FrameCodec::encode($type, $seq, $payload)));
     }
 
+    /**
+     * The HELLO/HELLO_ACK binary ban is executable law (shared-051,
+     * S-shared-036): the handshake rides JSON text via encodeHello()/
+     * encodeHelloAck(), and encode() refuses both opcodes rather than
+     * minting a wire-illegal binary handshake frame. Exception TYPE is
+     * pinned, wording deliberately not (same M-21 law as the other
+     * misuse arms). This replaces the retired 'hello-ack-opcode-binary'
+     * golden, which pinned the ability to do the illegal thing.
+     *
+     * @return array<string, array{RelayFrameType}>
+     */
+    public static function provide_handshake_opcodes(): array
+    {
+        return [
+            'HELLO' => [RelayFrameType::HELLO],
+            'HELLO_ACK' => [RelayFrameType::HELLO_ACK],
+        ];
+    }
+
+    #[DataProvider('provide_handshake_opcodes')]
+    public function test_encode_refuses_handshake_opcodes_with_invalid_argument(RelayFrameType $type): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        FrameCodec::encode($type, 1, 'x');
+    }
+
     public function test_encode_hello_emits_exact_json_bytes(): void
     {
         $this->assertSame(self::HELLO_EXACT, FrameCodec::encodeHello('jwt.abc/def+ghi', 'srv-1'));
@@ -142,6 +178,35 @@ final class FrameCodecTest extends TestCase
             self::HELLO_ACK_EXACT,
             FrameCodec::encodeHelloAck('relay-sess-1', 'tunnel-9'),
         );
+    }
+
+    /**
+     * shared-065 / S-shared-036: a json_encode() failure on the handshake
+     * legs surfaces as the package's InvalidArgumentException-with-context
+     * idiom (previous chained), never as a raw unclassified JsonException.
+     * Invalid UTF-8 in an argument is the trigger. Message WORDING is not
+     * pinned (M-21); the type and the chain are.
+     */
+    public function test_encode_hello_wraps_json_failure_in_invalid_argument(): void
+    {
+        try {
+            FrameCodec::encodeHello("\xFF\xFE invalid utf-8", 'srv-1');
+            $this->fail('expected InvalidArgumentException for an unencodable handshake payload');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('encodeHello', $e->getMessage());
+            $this->assertNotNull($e->getPrevious());
+        }
+    }
+
+    public function test_encode_hello_ack_wraps_json_failure_in_invalid_argument(): void
+    {
+        try {
+            FrameCodec::encodeHelloAck('relay-sess-1', "\xFF\xFE invalid utf-8");
+            $this->fail('expected InvalidArgumentException for an unencodable handshake payload');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('encodeHelloAck', $e->getMessage());
+            $this->assertNotNull($e->getPrevious());
+        }
     }
 
     /**

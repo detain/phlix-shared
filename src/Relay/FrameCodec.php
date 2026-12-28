@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Phlix\Shared\Relay;
 
 use InvalidArgumentException;
+use JsonException;
 
 use function json_encode;
 use function pack;
@@ -64,7 +65,10 @@ use function strlen;
  * Maximum frame payload: 65535 bytes; encode() fails fast on a channel id
  * outside uint32 rather than letting pack('N') wrap it silently.
  * HELLO/HELLO_ACK handshake messages are JSON text exchanged immediately
- * after the WS upgrade, before binary mode — they are NOT binary-framed.
+ * after the WS upgrade, before binary mode — they are NOT binary-framed,
+ * and encode() refuses both opcodes outright (shared-051, S-shared-036):
+ * the prose law is executable, so no caller can mint a wire-illegal binary
+ * handshake frame through the canonical encoder.
  *
  * @package Phlix\Shared\Relay
  *
@@ -103,11 +107,24 @@ final class FrameCodec
      *
      * @return string Binary-encoded frame.
      *
-     * @throws InvalidArgumentException If $seq is outside 0..0xFFFFFFFF, or
-     *                                  if the payload exceeds 65535 bytes.
+     * @throws InvalidArgumentException If $type is HELLO or HELLO_ACK (the
+     *                                  handshake is JSON text, never a binary
+     *                                  frame — shared-051), if $seq is outside
+     *                                  0..0xFFFFFFFF, or if the payload
+     *                                  exceeds 65535 bytes.
      */
     public static function encode(RelayFrameType $type, int $seq, string $payload): string
     {
+        if ($type === RelayFrameType::HELLO || $type === RelayFrameType::HELLO_ACK) {
+            throw new InvalidArgumentException(
+                sprintf(
+                    'FrameCodec: %s is a JSON-text handshake message, never a binary frame'
+                    . ' — use encodeHello()/encodeHelloAck()',
+                    $type->label(),
+                ),
+            );
+        }
+
         if ($seq < 0 || $seq > self::MAX_SEQ) {
             throw new InvalidArgumentException(
                 sprintf('FrameCodec: "seq" must be a uint32 channel id (0..0xFFFFFFFF), got %d', $seq),
@@ -137,6 +154,12 @@ final class FrameCodec
      * @param string $serverId      Server UUID.
      *
      * @return string JSON text frame (not binary-encoded).
+     *
+     * @throws InvalidArgumentException If json_encode() rejects the payload
+     *                                  (invalid UTF-8 in an argument) — the
+     *                                  raw JsonException is wrapped into the
+     *                                  package's InvalidArgumentException-with-
+     *                                  context idiom (shared-065).
      */
     public static function encodeHello(string $enrollmentJwt, string $serverId): string
     {
@@ -146,7 +169,15 @@ final class FrameCodec
             'server_id' => $serverId,
         ];
 
-        return json_encode($payload, JSON_THROW_ON_ERROR);
+        try {
+            return json_encode($payload, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException(
+                'FrameCodec::encodeHello(): handshake payload not encodable: ' . $e->getMessage(),
+                0,
+                $e,
+            );
+        }
     }
 
     /**
@@ -162,6 +193,12 @@ final class FrameCodec
      * @param string $tunnelId       Tunnel UUID assigned by hub.
      *
      * @return string JSON text frame (not binary-encoded).
+     *
+     * @throws InvalidArgumentException If json_encode() rejects the payload
+     *                                  (invalid UTF-8 in an argument) — the
+     *                                  raw JsonException is wrapped into the
+     *                                  package's InvalidArgumentException-with-
+     *                                  context idiom (shared-065).
      */
     public static function encodeHelloAck(string $relaySessionId, string $tunnelId): string
     {
@@ -171,6 +208,14 @@ final class FrameCodec
             'tunnel_id' => $tunnelId,
         ];
 
-        return json_encode($payload, JSON_THROW_ON_ERROR);
+        try {
+            return json_encode($payload, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException(
+                'FrameCodec::encodeHelloAck(): handshake payload not encodable: ' . $e->getMessage(),
+                0,
+                $e,
+            );
+        }
     }
 }

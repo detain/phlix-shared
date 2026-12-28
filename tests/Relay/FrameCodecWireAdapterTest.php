@@ -73,6 +73,12 @@ final class FrameCodecWireAdapterTest extends TestCase
         $adapter = $this->adapter();
 
         foreach (RelayFrameType::cases() as $type) {
+            // HELLO/HELLO_ACK are refused by encode() (shared-051) — the
+            // refusal itself is pinned for the instance surface below.
+            if ($type === RelayFrameType::HELLO || $type === RelayFrameType::HELLO_ACK) {
+                continue;
+            }
+
             foreach ([0, 1, 0x7FFFFFFF, 0xFFFFFFFF] as $seq) {
                 foreach (['', 'hi', "\x00\xFF\r\n", str_repeat('A', 65535)] as $payload) {
                     $this->assertSame(
@@ -175,6 +181,17 @@ final class FrameCodecWireAdapterTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->adapter()->encode(RelayFrameType::DATA, 1, str_repeat('A', 65536));
+    }
+
+    /**
+     * The HELLO/HELLO_ACK binary ban (shared-051) is a law on the static
+     * encode(); the adapter's encode leg is pure delegation, so the refusal
+     * must propagate through the instance surface unchanged.
+     */
+    public function test_encode_propagates_the_handshake_opcode_refusal(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->adapter()->encode(RelayFrameType::HELLO, 1, 'x');
     }
 
     public function test_encode_still_accepts_the_uint32_boundaries(): void
