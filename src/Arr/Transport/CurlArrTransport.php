@@ -72,6 +72,22 @@ use RuntimeException;
  * reference frees only the child's copy of the descriptors, so the parent's
  * live connections are untouched.
  *
+ * METHOD/BODY LAW (finding phlix-shared-015 / step S-shared-011) — the
+ * request body reaches the wire for every verb this transport models as
+ * body-carrying: POST sends it via CURLOPT_POST + CURLOPT_POSTFIELDS; PUT
+ * and DELETE send it via CURLOPT_CUSTOMREQUEST + CURLOPT_POSTFIELDS
+ * (libcurl's `--data-binary -X PUT/DELETE` shape); any other verb except
+ * GET sends a non-empty body that same custom-request way. GET is the one
+ * verb that never carries a body — no POSTFIELDS entry is ever built for
+ * it, so a $body passed on GET is dropped, deliberately (the *arr API
+ * surface speaks no GET-with-body). Before this law the DELETE arm
+ * silently DISCARDED its body argument while the async twins —
+ * phlix-server's `WorkermanArrTransport` and phlix-hub's
+ * `CoroutineArrTransport` — forwarded it: the same client call diverged
+ * observably between the blocking and async transports. The blocking side
+ * now matches; a DELETE with null/'' body attaches nothing and stays
+ * byte-identical to the pre-law header-only request.
+ *
  * SIGNAL-FREE TIMEOUTS (phlix-shared-056) — every option set pins
  * `CURLOPT_NOSIGNAL => 1`: without it, libcurl implements
  * `CURLOPT_TIMEOUT`/`CURLOPT_CONNECTTIMEOUT` with a `SIGALRM` handler on
@@ -347,7 +363,17 @@ final class CurlArrTransport implements ArrTransportInterface
             $options[CURLOPT_CUSTOMREQUEST] = 'PUT';
             $options[CURLOPT_POSTFIELDS] = (string) $body;
         } elseif ($method === 'DELETE') {
+            // METHOD/BODY LAW (finding phlix-shared-015 / step S-shared-011):
+            // the body argument is no longer discarded. POSTFIELDS under the
+            // override verb is libcurl's `--data-binary -X DELETE` shape —
+            // what the async transports already send, so the same client
+            // call no longer diverges between blocking and async. A DELETE
+            // with null/'' body attaches nothing: byte-identical to the
+            // pre-law header-only request.
             $options[CURLOPT_CUSTOMREQUEST] = 'DELETE';
+            if ($body !== null && $body !== '') {
+                $options[CURLOPT_POSTFIELDS] = $body;
+            }
         } elseif ($method !== 'GET') {
             $options[CURLOPT_CUSTOMREQUEST] = $method;
             if ($body !== null && $body !== '') {

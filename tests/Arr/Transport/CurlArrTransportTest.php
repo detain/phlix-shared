@@ -64,6 +64,14 @@ interface ArrClientProbe
  * arms classified as transport errors (phlix-shared-013) and the CR/LF
  * refusal extended from the API key to the baseUrl (phlix-shared-061).
  *
+ * The METHOD/BODY LAW family (phlix-shared-015 / S-shared-011) pins the
+ * verb arms of buildOptions(): DELETE now forwards its body argument —
+ * the blocking transport used to silently discard it while the async
+ * twins sent it — and GET still never carries a body. Proven by a
+ * reflection matrix over the option set and end-to-end by a loopback
+ * witness server that records the exact bytes each request put on the
+ * wire, so "the body argument is dropped" cannot creep back.
+ *
  * @package Phlix\Shared\Tests\Arr\Transport
  * @since 0.11.0
  */
@@ -180,6 +188,86 @@ while ($served < 2 && time() < $deadline) {
         . "\r\n" . $body;
 
     file_put_contents($witnessPath, "SERVED\n", FILE_APPEND);
+    $served++;
+    fwrite($connection, $response);
+    fclose($connection);
+}
+
+fclose($listener);
+exit(0);
+PHP;
+
+    /**
+     * Source of the loopback HTTP child used by the METHOD/BODY LAW pins
+     * below (phlix-shared-015 / S-shared-011). Same lifecycle discipline as
+     * SUCCESS_SERVER_SCRIPT — bind the reserved 127.0.0.1 port, report READY
+     * on stdout, log the witness to disk BEFORE each response (precedent
+     * witness law), idle accept of 5 s and a 20 s hard wall — with one
+     * difference that this pin requires: it PARSES each request and records
+     * `REQ|<method>|<body>|` verbatim, answering exactly THREE requests with
+     * a well-formed under-cap 200. The witness bytes are the conviction: a
+     * transport that discards its body argument (the pre-law DELETE arm)
+     * leaves `REQ|DELETE||` where the pin demands the sent JSON.
+     */
+    private const BODY_ECHO_SERVER_SCRIPT = <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$port = (int) ($argv[1] ?? 0);
+$witnessPath = (string) ($argv[2] ?? '');
+if ($port <= 0 || $witnessPath === '') {
+    fwrite(STDERR, "usage: <port> <witnessPath>\n");
+    exit(1);
+}
+
+$listener = @stream_socket_server('tcp://127.0.0.1:' . $port, $errno, $errstr);
+if ($listener === false) {
+    fwrite(STDERR, "bind fail $errno $errstr\n");
+    exit(1);
+}
+fwrite(STDOUT, "READY\n");
+
+$served = 0;
+$deadline = time() + 20;
+while ($served < 3 && time() < $deadline) {
+    $connection = @stream_socket_accept($listener, 5);
+    if ($connection === false) {
+        break;
+    }
+    stream_set_timeout($connection, 3);
+
+    $requestLine = fgets($connection, 1024);
+    if ($requestLine === false) {
+        fclose($connection);
+        break;
+    }
+    $method = trim(explode(' ', (string) $requestLine)[0]);
+
+    $contentLength = 0;
+    while (($headerLine = fgets($connection, 1024)) !== false && $headerLine !== "\r\n") {
+        if (preg_match('/^Content-Length:\s*(\d+)/i', trim((string) $headerLine), $m) === 1) {
+            $contentLength = (int) $m[1];
+        }
+    }
+
+    $body = '';
+    $remaining = $contentLength;
+    while ($remaining > 0) {
+        $chunk = fread($connection, $remaining);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $body .= $chunk;
+        $remaining -= strlen($chunk);
+    }
+
+    $response = "HTTP/1.1 200 OK\r\n"
+        . "Content-Type: application/json\r\n"
+        . "Content-Length: 11\r\n"
+        . "Connection: close\r\n"
+        . "\r\n{\"ok\":true}";
+
+    file_put_contents($witnessPath, "REQ|$method|$body|\nSERVED\n", FILE_APPEND);
     $served++;
     fwrite($connection, $response);
     fclose($connection);
@@ -1158,5 +1246,175 @@ PHP;
         $this->assertStringContainsString('phlix-shared-001', $docs[ArrTransportInterface::class]);
         $this->assertStringContainsString('phlix-shared-027', $docs[ArrTransportInterface::class]);
         $this->assertStringContainsString('MUST NOT follow', $docs[ArrTransportInterface::class]);
+    }
+
+    /**
+     * METHOD/BODY LAW (phlix-shared-015 / S-shared-011) — option-set matrix:
+     * every body-carrying verb arm attaches the body argument, GET is the
+     * one verb that never does, and an empty/absent DELETE body attaches
+     * nothing (byte-identical to the pre-law header-only request). The
+     * DELETE-with-body row is the cure itself: before the fix that arm set
+     * CURLOPT_CUSTOMREQUEST only and silently discarded $body, while the
+     * async twins (server WorkermanArrTransport, hub CoroutineArrTransport)
+     * forwarded it — an observable blocking-vs-async divergence.
+     *
+     * @return array<string, array{string, string|null, bool}>
+     *         [method, body, whether POSTFIELDS must carry the exact bytes]
+     */
+    public static function methodBodyLawMatrix(): array
+    {
+        return [
+            'POST with body' => ['POST', '{"a":1}', true],
+            'PUT with body' => ['PUT', '{"a":2}', true],
+            'DELETE with body (the cure)' => ['DELETE', '{"a":3}', true],
+            'DELETE with null body' => ['DELETE', null, false],
+            'DELETE with empty body' => ['DELETE', '', false],
+            'GET with body (never travels)' => ['GET', '{"a":4}', false],
+            'GET without body' => ['GET', null, false],
+            'PATCH with body (custom verb)' => ['PATCH', '{"a":5}', true],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('methodBodyLawMatrix')]
+    public function test_the_body_law_holds_in_the_option_set(string $method, ?string $body, bool $attaches): void
+    {
+        $build = new \ReflectionMethod(CurlArrTransport::class, 'buildOptions');
+        /** @var array<int, mixed> $options */
+        $options = $build->invoke(new CurlArrTransport(), $method, 'https://arr.example/api', [], $body);
+
+        if ($attaches) {
+            $this->assertArrayHasKey(CURLOPT_POSTFIELDS, $options, $method . ' must attach its body argument');
+            $this->assertSame((string) $body, $options[CURLOPT_POSTFIELDS]);
+        } else {
+            $this->assertArrayNotHasKey(CURLOPT_POSTFIELDS, $options, $method . ' must not attach a body');
+        }
+
+        // The verb itself must still be the right one on the wire.
+        if ($method === 'POST') {
+            $this->assertTrue($options[CURLOPT_POST]);
+            $this->assertArrayNotHasKey(CURLOPT_CUSTOMREQUEST, $options);
+        } elseif ($method === 'GET') {
+            $this->assertArrayNotHasKey(CURLOPT_CUSTOMREQUEST, $options);
+            $this->assertArrayNotHasKey(CURLOPT_POST, $options);
+        } else {
+            $this->assertArrayHasKey(CURLOPT_CUSTOMREQUEST, $options);
+            $this->assertSame($method, $options[CURLOPT_CUSTOMREQUEST]);
+        }
+    }
+
+    /**
+     * End-to-end conviction of the METHOD/BODY LAW (seat acceptance: "DELETE
+     * with body sends it — test asserts bytes on loopback server"): ONE
+     * transport runs three transfers against a real loopback witness server
+     * that records the exact bytes of each request — GET with a body
+     * (dropped: the witness sees an empty body), DELETE with a body (the
+     * cure: the witness sees the sent JSON verbatim), DELETE without a body
+     * (the no-regression arm: header-only request, unchanged). The
+     * reflection matrix pins the option set; only this harness convicts a
+     * mutation that builds the option yet never writes it — and each witness
+     * line is logged before its response (precedent witness law), so a
+     * recorded line proves the server actually read those bytes off a live
+     * socket.
+     *
+     * Hermetic: php child (proc_open, killed in finally) on a reserved
+     * ephemeral 127.0.0.1 port; no DNS, no external network is ever touched.
+     */
+    public function test_delete_body_reaches_the_wire_and_get_body_never_does(): void
+    {
+        $dir = sys_get_temp_dir() . '/curl-body-e2e-' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0700) && !is_dir($dir)) {
+            $this->fail("could not create the scratch dir $dir");
+        }
+
+        $scriptPath = $dir . '/body_echo_server.php';
+        $witnessPath = $dir . '/served.log';
+
+        /** @var resource|false $process */
+        $process = false;
+        /** @var array<int, mixed> $pipes */
+        $pipes = [];
+
+        $deletePayload = '{"uninstall":true}';
+
+        try {
+            $port = $this->reserveLoopbackPort();
+
+            if (
+                file_put_contents($scriptPath, self::BODY_ECHO_SERVER_SCRIPT) === false
+                || file_put_contents($witnessPath, '') === false
+            ) {
+                $this->fail("could not seed the scratch dir $dir");
+            }
+
+            $process = proc_open(
+                [PHP_BINARY, $scriptPath, (string) $port, $witnessPath],
+                [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['pipe', 'w'],
+                    2 => ['pipe', 'w'],
+                ],
+                $pipes
+            );
+            if (!is_resource($process)) {
+                $this->fail('could not start the loopback body-echo server child');
+            }
+
+            $ready = is_resource($pipes[1] ?? null) ? fgets($pipes[1]) : false;
+            if ($ready !== "READY\n") {
+                $stderr = is_resource($pipes[2] ?? null) ? (string) stream_get_contents($pipes[2]) : '';
+                $this->fail('body-echo server child never reported READY; stderr: ' . $stderr);
+            }
+
+            $transport = new CurlArrTransport(5, 2);
+
+            $get = $transport->request('GET', 'http://127.0.0.1:' . $port . '/get.json', [], '{"sent-by":"nobody"}');
+            $delete = $transport->request('DELETE', 'http://127.0.0.1:' . $port . '/delete.json', [], $deletePayload);
+            $bare = $transport->request('DELETE', 'http://127.0.0.1:' . $port . '/bare.json', [], null);
+
+            $this->assertSame(200, $get['status']);
+            $this->assertSame(200, $delete['status'], 'a DELETE with a body must complete the exchange');
+            $this->assertSame(200, $bare['status']);
+
+            $witness = (string) file_get_contents($witnessPath);
+            $recorded = [];
+            foreach (explode("\n", $witness) as $line) {
+                if (str_starts_with($line, 'REQ|')) {
+                    $recorded[] = $line;
+                }
+            }
+
+            $this->assertCount(3, $recorded, 'the server must record all three requests; witness: ' . $witness);
+            $this->assertSame(
+                'REQ|GET||',
+                $recorded[0],
+                'a GET body must never reach the wire'
+            );
+            $this->assertSame(
+                'REQ|DELETE|' . $deletePayload . '|',
+                $recorded[1],
+                'the DELETE body must reach the wire verbatim (the blocking/async divergence cure)'
+            );
+            $this->assertSame(
+                'REQ|DELETE||',
+                $recorded[2],
+                'a body-less DELETE must stay the pre-law header-only request'
+            );
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach (['body_echo_server.php', 'served.log'] as $artifact) {
+                if (is_file($dir . '/' . $artifact)) {
+                    unlink($dir . '/' . $artifact);
+                }
+            }
+            @rmdir($dir);
+        }
     }
 }
