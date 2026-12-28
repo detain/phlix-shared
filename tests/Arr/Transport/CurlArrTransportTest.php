@@ -11,11 +11,30 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Tests\Arr\Transport;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use Phlix\Shared\Arr\AbstractArrClient;
 use Phlix\Shared\Arr\Transport\ArrTransportInterface;
 use Phlix\Shared\Arr\Transport\CurlArrTransport;
 use RuntimeException;
+
+/**
+ * Test-local exposure seam: the client-leg pins in this file must drive the
+ * protected GET of an {@see AbstractArrClient} double, and the anon client
+ * that provides it is unnameable — so its one public probe method is typed
+ * through this interface. Same idiom as ExposedArrFetchClient in
+ * tests/Arr/AbstractArrClientTest.php, kept local so this step stays inside
+ * its locked files.
+ */
+interface ArrClientProbe
+{
+    /**
+     * @param string $path Arbitrary API path the test wants request() to see.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function probe(string $path): array;
+}
 
 /**
  * Unit tests for CurlArrTransport.
@@ -33,6 +52,17 @@ use RuntimeException;
  * from request() itself, not the generic cURL-error branch (S-shared-01 r1
  * Minor cure — the out-of-band "loopback php -S harness" mutation proof in the
  * commit body becomes a committed, re-runnable conviction here).
+ *
+ * The same loopback harness now runs the SUCCESS leg too (phlix-shared-034):
+ * a real under-cap 200 is collected, returned and — critically — the transfer
+ * is run TWICE on one transport so the handle-reuse/reset path executes under
+ * a passing response instead of only under a rejected one. Alongside it sit
+ * the transport's own correctness batch: the timeout-knob floor
+ * (phlix-shared-014), the CURLOPT_NOSIGNAL pin (phlix-shared-056), the
+ * fork-safe pid stamp on the shared handle (phlix-shared-017), and the two
+ * client-leg arms that share this seam — non-2xx statuses outside the named
+ * arms classified as transport errors (phlix-shared-013) and the CR/LF
+ * refusal extended from the API key to the baseUrl (phlix-shared-061).
  *
  * @package Phlix\Shared\Tests\Arr\Transport
  * @since 0.11.0
@@ -94,6 +124,65 @@ while (time() < $deadline) {
     fwrite($connection, $response);
     fclose($connection);
     break;
+}
+
+fclose($listener);
+exit(0);
+PHP;
+
+    /**
+     * Source of the loopback HTTP child used by the success-leg pin below
+     * (phlix-shared-034). Same lifecycle discipline as OVER_CAP_SERVER_SCRIPT
+     * — bind the reserved 127.0.0.1 port, report READY on stdout, log the
+     * SERVED witness to disk BEFORE each response (precedent witness law),
+     * idle accept of 5 s and a 20 s hard wall — with one difference that the
+     * pin requires: it answers exactly TWO requests. Each gets a well-formed
+     * under-cap 200 body, so the transport's first transfer creates the
+     * shared handle and the second runs the curl_reset() reuse leg under a
+     * PASSING response, not only under a rejected one.
+     */
+    private const SUCCESS_SERVER_SCRIPT = <<<'PHP'
+<?php
+declare(strict_types=1);
+
+$port = (int) ($argv[1] ?? 0);
+$witnessPath = (string) ($argv[2] ?? '');
+if ($port <= 0 || $witnessPath === '') {
+    fwrite(STDERR, "usage: <port> <witnessPath>\n");
+    exit(1);
+}
+
+$listener = @stream_socket_server('tcp://127.0.0.1:' . $port, $errno, $errstr);
+if ($listener === false) {
+    fwrite(STDERR, "bind fail $errno $errstr\n");
+    exit(1);
+}
+fwrite(STDOUT, "READY\n");
+
+$body = '{"ok":true}';
+$served = 0;
+$deadline = time() + 20;
+while ($served < 2 && time() < $deadline) {
+    $connection = @stream_socket_accept($listener, 5);
+    if ($connection === false) {
+        break;
+    }
+
+    // Drain the request headers so the client sees a well-formed exchange.
+    while (($headerLine = fgets($connection, 1024)) !== false && $headerLine !== "\r\n") {
+        // no-op: the response is fixed; request headers are irrelevant
+    }
+
+    $response = "HTTP/1.1 200 OK\r\n"
+        . "Content-Type: application/json\r\n"
+        . "Content-Length: " . strlen($body) . "\r\n"
+        . "Connection: close\r\n"
+        . "\r\n" . $body;
+
+    file_put_contents($witnessPath, "SERVED\n", FILE_APPEND);
+    $served++;
+    fwrite($connection, $response);
+    fclose($connection);
 }
 
 fclose($listener);
@@ -589,6 +678,446 @@ PHP;
         }
 
         return $port;
+    }
+
+    /**
+     * phlix-shared-014: a timeout knob below one second reaches
+     * CURLOPT_TIMEOUT / CURLOPT_CONNECTTIMEOUT as 0, which libcurl reads as
+     * UNLIMITED — a config typo would silently delete the deadline this
+     * transport exists to impose. Both knobs now fail fast at construction,
+     * naming themselves; only already-misconfigured consumers are affected
+     * (seat NOTE contract: disclose at tag).
+     *
+     * @return array<string, array{int, int}>
+     */
+    public static function subSecondTimeoutProvider(): array
+    {
+        return [
+            'timeout zero' => [0, 5],
+            'timeout negative' => [-1, 5],
+            'connectTimeout zero' => [30, 0],
+            'connectTimeout negative' => [30, -7],
+            'both zero' => [0, 0],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('subSecondTimeoutProvider')]
+    public function test_ctor_refuses_timeout_knobs_below_one_second(int $timeout, int $connectTimeout): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/must be at least 1 second/');
+
+        new CurlArrTransport($timeout, $connectTimeout);
+    }
+
+    /**
+     * The floor itself must stay constructible: 1 second is legal on both
+     * knobs (the refusal is <1, not <=1).
+     */
+    public function test_ctor_accepts_the_one_second_floor_on_both_knobs(): void
+    {
+        $transport = new CurlArrTransport(1, 1);
+
+        $class = new \ReflectionClass($transport);
+        $this->assertSame(1, $class->getProperty('timeout')->getValue($transport));
+        $this->assertSame(1, $class->getProperty('connectTimeout')->getValue($transport));
+    }
+
+    /**
+     * phlix-shared-056: without CURLOPT_NOSIGNAL libcurl enforces the
+     * timeout knobs with a SIGALRM handler on blocking-resolver builds —
+     * hostile to signal-driven workers sharing the process. The pin is
+     * restated on every option set like every other security-relevant
+     * option; the resolver cost (a blocking DNS lookup runs outside the
+     * timeout unless libcurl has a threaded resolver or c-ares) is
+     * documented at the option and in the class docblock, not hidden.
+     */
+    public function test_nosignal_is_pinned_in_the_option_set(): void
+    {
+        $build = new \ReflectionMethod(CurlArrTransport::class, 'buildOptions');
+        /** @var array<int, mixed> $options */
+        $options = $build->invoke(new CurlArrTransport(), 'GET', 'https://arr.example/api', [], null);
+
+        $this->assertArrayHasKey(CURLOPT_NOSIGNAL, $options);
+        $this->assertSame(1, $options[CURLOPT_NOSIGNAL]);
+    }
+
+    /**
+     * FORK-SAFE HANDLE (phlix-shared-017), declaration shape: the pid stamp
+     * is `private static` like the handle it guards — an instance-level
+     * stamp could not detect a fork, since the inherited handle is class
+     * state.
+     */
+    public function test_the_pid_stamp_is_process_wide_by_declaration(): void
+    {
+        $property = (new \ReflectionClass(CurlArrTransport::class))->getProperty('handlePid');
+
+        $this->assertTrue($property->isStatic(), 'handlePid must be static (one per process, like the handle).');
+        $this->assertTrue($property->isPrivate(), 'handlePid must stay private.');
+        $this->assertStringContainsString('int', (string) $property->getType());
+    }
+
+    /**
+     * Functional proof of the rebuild arm without forking: stamp the live
+     * handle with a foreign pid — exactly the view a forked child inherits —
+     * and the next transfer must run on a NEW handle object re-stamped with
+     * this pid, never on the inherited one.
+     */
+    public function test_a_foreign_pid_stamp_forces_a_handle_rebuild(): void
+    {
+        $class = new \ReflectionClass(CurlArrTransport::class);
+        $handleProp = $class->getProperty('handle');
+        $pidProp = $class->getProperty('handlePid');
+
+        $handleProp->setValue(null, null);
+        $pidProp->setValue(null, 0);
+
+        $transport = new CurlArrTransport(1, 1);
+
+        try {
+            try {
+                $transport->request('GET', 'file:///etc/shadow', [], null);
+                $this->fail('file:// must be rejected by the protocol pin.');
+            } catch (RuntimeException $e) {
+                $this->assertStringStartsWith('cURL error', $e->getMessage());
+            }
+            /** @var mixed $original */
+            $original = $handleProp->getValue(null);
+            $this->assertInstanceOf(\CurlHandle::class, $original);
+            $this->assertSame(getmypid(), $pidProp->getValue(null), 'a fresh handle carries this process pid.');
+
+            // The post-fork view: same object, foreign stamp.
+            $pidProp->setValue(null, getmypid() + 1);
+
+            try {
+                $transport->request('GET', 'file:///etc/shadow', [], null);
+                $this->fail('file:// must be rejected by the protocol pin.');
+            } catch (RuntimeException $e) {
+                $this->assertStringStartsWith('cURL error', $e->getMessage());
+            }
+            /** @var mixed $rebuilt */
+            $rebuilt = $handleProp->getValue(null);
+            $this->assertInstanceOf(\CurlHandle::class, $rebuilt);
+            $this->assertNotSame(
+                spl_object_id($original),
+                spl_object_id($rebuilt),
+                'A handle stamped with a foreign pid must be replaced, never reused.'
+            );
+            $this->assertSame(getmypid(), $pidProp->getValue(null), 'the rebuilt handle is re-stamped.');
+        } finally {
+            $handleProp->setValue(null, null);
+            $pidProp->setValue(null, 0);
+        }
+    }
+
+    /**
+     * The fork law executed for real: the parent creates and stamps the
+     * handle, a genuine pcntl fork inherits it, and the child's first
+     * transfer must land on a DIFFERENT handle stamped with the CHILD's pid
+     * — the parent's socket stays the parent's. The child reports through a
+     * witness file and leaves via SIGKILL (no shutdown handlers, no buffer
+     * flush into the runner's stdout); the parent reaps it, then proves its
+     * own handle identity and stamp survived untouched.
+     */
+    public function test_a_forked_child_never_runs_on_the_inherited_handle(): void
+    {
+        if (!function_exists('pcntl_fork') || !function_exists('posix_kill')) {
+            $this->markTestSkipped('the fork-safety proof needs ext-pcntl and ext-posix.');
+        }
+
+        $class = new \ReflectionClass(CurlArrTransport::class);
+        $handleProp = $class->getProperty('handle');
+        $pidProp = $class->getProperty('handlePid');
+
+        $handleProp->setValue(null, null);
+        $pidProp->setValue(null, 0);
+
+        $witnessPath = sys_get_temp_dir() . '/curl-fork-' . bin2hex(random_bytes(6)) . '.log';
+
+        try {
+            $parent = new CurlArrTransport(1, 1);
+            try {
+                $parent->request('GET', 'file:///etc/shadow', [], null);
+                $this->fail('file:// must be rejected by the protocol pin.');
+            } catch (RuntimeException $e) {
+                $this->assertStringStartsWith('cURL error', $e->getMessage());
+            }
+            /** @var mixed $parentHandle */
+            $parentHandle = $handleProp->getValue(null);
+            $this->assertInstanceOf(\CurlHandle::class, $parentHandle);
+            $parentPid = getmypid();
+            $this->assertSame($parentPid, $pidProp->getValue(null));
+
+            $childPid = pcntl_fork();
+            if ($childPid === -1) {
+                $this->fail('pcntl_fork() failed — cannot run the fork-safety proof.');
+            }
+
+            if ($childPid === 0) {
+                // Child: no PHPUnit calls. Inherit, transfer, report, leave.
+                $child = new CurlArrTransport(1, 1);
+                $line = "child: unreachable exit\n";
+                try {
+                    $child->request('GET', 'file:///etc/shadow', [], null);
+                    $line = "child: file:// unexpectedly succeeded\n";
+                } catch (RuntimeException $e) {
+                    /** @var mixed $childHandle */
+                    $childHandle = $handleProp->getValue(null);
+                    $stamp = $pidProp->getValue(null);
+                    $rebuilt = is_object($childHandle)
+                        && spl_object_id($childHandle) !== spl_object_id($parentHandle)
+                        && $stamp === getmypid()
+                        && getmypid() !== $parentPid;
+                    $line = $rebuilt
+                        ? 'child: rebuilt pid=' . getmypid() . "\n"
+                        : 'child: NOT rebuilt stamp=' . var_export($stamp, true) . ' pid=' . getmypid() . "\n";
+                }
+                file_put_contents($witnessPath, $line, FILE_APPEND);
+                posix_kill((int) getmypid(), SIGKILL);
+                exit(0); // unreachable unless the signal fails to land
+            }
+
+            $childStatus = 0;
+            $waited = pcntl_waitpid($childPid, $childStatus);
+            $this->assertSame($childPid, $waited, 'the forked child must be reaped.');
+
+            $witness = is_file($witnessPath) ? (string) file_get_contents($witnessPath) : '(no witness)';
+            $this->assertStringContainsString(
+                'child: rebuilt',
+                $witness,
+                'the child must run on a fresh handle; witness said: ' . trim($witness)
+            );
+
+            /** @var mixed $stillOurs */
+            $stillOurs = $handleProp->getValue(null);
+            $this->assertInstanceOf(\CurlHandle::class, $stillOurs);
+            $this->assertSame(
+                spl_object_id($parentHandle),
+                spl_object_id($stillOurs),
+                'the child rebuild must leave the parent handle identity untouched.'
+            );
+            $this->assertSame($parentPid, $pidProp->getValue(null), 'the child must not restamp the parent.');
+        } finally {
+            $handleProp->setValue(null, null);
+            $pidProp->setValue(null, 0);
+            if (is_file($witnessPath)) {
+                unlink($witnessPath);
+            }
+        }
+    }
+
+    /**
+     * Success leg (phlix-shared-034): the loopback harness used to run only
+     * the over-cap abort, leaving the happy path — handle creation, option
+     * apply, capped-sink collection, response assembly — and the
+     * curl_reset() reuse on a second transfer never executed under a passing
+     * response. This pin runs ONE transport instance against a real under-cap
+     * 200 TWICE: the first call proves creation, the second proves reuse
+     * answers correctly rather than merely surviving.
+     */
+    public function test_real_socket_success_leg_returns_the_collected_body_twice(): void
+    {
+        $dir = sys_get_temp_dir() . '/curl-success-e2e-' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0700) && !is_dir($dir)) {
+            $this->fail("could not create the scratch dir $dir");
+        }
+
+        $scriptPath = $dir . '/success_server.php';
+        $witnessPath = $dir . '/served.log';
+
+        /** @var resource|false $process */
+        $process = false;
+        /** @var array<int, mixed> $pipes */
+        $pipes = [];
+
+        try {
+            $port = $this->reserveLoopbackPort();
+
+            if (
+                file_put_contents($scriptPath, self::SUCCESS_SERVER_SCRIPT) === false
+                || file_put_contents($witnessPath, '') === false
+            ) {
+                $this->fail("could not seed the scratch dir $dir");
+            }
+
+            $process = proc_open(
+                [PHP_BINARY, $scriptPath, (string) $port, $witnessPath],
+                [
+                    0 => ['file', '/dev/null', 'r'],
+                    1 => ['pipe', 'w'],
+                    2 => ['pipe', 'w'],
+                ],
+                $pipes
+            );
+            if (!is_resource($process)) {
+                $this->fail('could not start the loopback success server child');
+            }
+
+            $ready = is_resource($pipes[1] ?? null) ? fgets($pipes[1]) : false;
+            if ($ready !== "READY\n") {
+                $stderr = is_resource($pipes[2] ?? null) ? (string) stream_get_contents($pipes[2]) : '';
+                $this->fail('success server child never reported READY; stderr: ' . $stderr);
+            }
+
+            $transport = new CurlArrTransport(5, 2);
+
+            $first = $transport->request('GET', 'http://127.0.0.1:' . $port . '/ok.json', [], null);
+            $second = $transport->request('GET', 'http://127.0.0.1:' . $port . '/ok.json', [], null);
+
+            $this->assertSame(200, $first['status']);
+            $this->assertSame('{"ok":true}', $first['body']);
+            $this->assertSame(200, $second['status'], 'the curl_reset() reuse leg must answer correctly too');
+            $this->assertSame('{"ok":true}', $second['body']);
+
+            $this->assertSame(
+                2,
+                substr_count((string) file_get_contents($witnessPath), "SERVED\n"),
+                'the loopback server must have answered both transfers'
+            );
+        } finally {
+            foreach ($pipes as $pipe) {
+                if (is_resource($pipe)) {
+                    fclose($pipe);
+                }
+            }
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            foreach (['success_server.php', 'served.log'] as $artifact) {
+                if (is_file($dir . '/' . $artifact)) {
+                    unlink($dir . '/' . $artifact);
+                }
+            }
+            @rmdir($dir);
+        }
+    }
+
+    /**
+     * phlix-shared-013: the client dispatch arms name 401, 404, >=400 and
+     * >=300, so a transport returning 0, a negative status or a 1xx used to
+     * fall through into the SUCCESS path — where a decodable body came back
+     * as data and an undecodable one was mislabeled a parse failure. Both
+     * are now honest transport errors. This is the injected-doubles posture
+     * the seat NOTE flags as the intended behavior move.
+     *
+     * @return array<string, array{int}>
+     */
+    public static function non2xxFallThroughStatusProvider(): array
+    {
+        return [
+            'status 0 (no response line)' => [0],
+            'negative status' => [-1],
+            '100 Continue' => [100],
+            '101 Switching Protocols' => [101],
+            '199 below the success floor' => [199],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('non2xxFallThroughStatusProvider')]
+    public function test_non2xx_status_outside_the_named_arms_is_a_transport_error(int $status): void
+    {
+        $client = $this->probeClient(new FakeArrTransport($status, '{"ok":true}'));
+
+        try {
+            $outcome = $client->probe('/api/v3/ping');
+            $this->fail('status ' . $status . ' must not reach the success path; returned ' . json_encode($outcome));
+        } catch (RuntimeException $e) {
+            $this->assertMatchesRegularExpression(
+                '/non-2xx status outside the named arms \(HTTP ' . $status . '\)/',
+                $e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Contract pin (seat NOTE: honest-2xx transports see zero change): the
+     * new refusal sits below every named arm, so a 200 still decodes and an
+     * empty-bodied 204 still returns [] exactly as before the change.
+     */
+    public function test_honest_2xx_arms_are_unchanged_by_the_floor(): void
+    {
+        $decoded = $this->probeClient(new FakeArrTransport(200, '{"ok":true}'))->probe('/api/v3/ping');
+        $this->assertSame(['ok' => true], $decoded);
+
+        $empty = $this->probeClient(new FakeArrTransport(204, ''))->probe('/api/v3/ping');
+        $this->assertSame([], $empty);
+    }
+
+    /**
+     * phlix-shared-061: the CR/LF refusal guarding the API key must cover
+     * baseUrl too. parse_url() accepts a newline-bearing URL (the scheme arm
+     * sails past it, verified), so without this pin a CR/LF injected through
+     * admin config reached the transport unfiltered and died inside curl —
+     * outside the shared layer's fail-fast-at-the-boundary law.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function crlfBaseUrlProvider(): array
+    {
+        return [
+            'bare LF' => ["https://arr.example\n/api"],
+            'bare CR' => ["https://arr.example\r/api"],
+            'CRLF header-injection shape' => ["https://arr.example\r\nX-Injected: 1"],
+            'trailing LF' => ["https://arr.example\n"],
+            'trailing CR' => ["https://arr.example\r"],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('crlfBaseUrlProvider')]
+    public function test_ctor_refuses_cr_lf_in_base_url(string $baseUrl): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessageMatches('/Invalid baseUrl: must not contain CR or LF/');
+
+        $this->probeClientWithBaseUrl($baseUrl, new FakeArrTransport());
+    }
+
+    /**
+     * The refusal is CR/LF-scoped: an ordinary http(s) baseUrl (with port
+     * and trailing slash) still constructs.
+     */
+    public function test_a_clean_base_url_still_constructs(): void
+    {
+        $client = $this->probeClientWithBaseUrl('https://arr.example:7878/', new FakeArrTransport());
+
+        $this->assertInstanceOf(AbstractArrClient::class, $client);
+    }
+
+    /**
+     * Builds a minimal concrete client over an injected transport.
+     */
+    private function probeClient(ArrTransportInterface $transport): ArrClientProbe
+    {
+        return $this->probeClientWithBaseUrl('https://arr.example', $transport);
+    }
+
+    /**
+     * Same seam with the baseUrl under test; the transport is always
+     * injected so construction never touches the network.
+     */
+    private function probeClientWithBaseUrl(string $baseUrl, ArrTransportInterface $transport): ArrClientProbe
+    {
+        return new class (
+            $baseUrl,
+            'probe-key',
+            null,
+            30,
+            $transport
+        ) extends AbstractArrClient implements ArrClientProbe {
+            protected function vendorName(): string
+            {
+                return 'Probe';
+            }
+
+            /**
+             * @return array<array-key, mixed>
+             */
+            public function probe(string $path): array
+            {
+                return $this->get($path);
+            }
+        };
     }
 
     /**

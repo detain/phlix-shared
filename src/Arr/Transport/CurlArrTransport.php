@@ -63,6 +63,23 @@ use RuntimeException;
  * without bound. The default matches the house cap of
  * {@see \Phlix\Shared\Arr\TrashGuidesProvider} (32 MiB).
  *
+ * FORK-SAFE HANDLE (phlix-shared-017) — the shared handle carries the pid of
+ * the process that created it (`self::$handlePid`). A child forked after the
+ * handle exists must NOT run transfers on it: it is the parent's connection,
+ * and using it from two processes corrupts both sides' socket state. On a
+ * `getmypid()` mismatch the handle is rebuilt fresh in the child; the
+ * inherited object is deliberately not `curl_close()`d by name — dropping the
+ * reference frees only the child's copy of the descriptors, so the parent's
+ * live connections are untouched.
+ *
+ * SIGNAL-FREE TIMEOUTS (phlix-shared-056) — every option set pins
+ * `CURLOPT_NOSIGNAL => 1`: without it, libcurl implements
+ * `CURLOPT_TIMEOUT`/`CURLOPT_CONNECTTIMEOUT` with a `SIGALRM` handler on
+ * blocking-resolver builds, which wrestles signals away from (or crashes)
+ * signal-driven workers sharing the process. The cost of the pin: where
+ * c-ares is unavailable, DNS resolution itself runs outside the timeout —
+ * the connect-phase bound then covers the TCP+TLS handshake only.
+ *
  * @package Phlix\Shared\Arr\Transport
  * @since 0.11.0
  */
@@ -77,6 +94,11 @@ final class CurlArrTransport implements ArrTransportInterface
     /** @var \CurlHandle|null Reusable cURL handle (PHP 8.0+) — process-wide by
      *    design: see the SHARED-HANDLE LAW in the class docblock. */
     private static ?\CurlHandle $handle = null;
+
+    /** @var int Pid that created {@see self::$handle}; a mismatch means the
+     *    handle was inherited across a fork — rebuilt, never reused
+     *    (FORK-SAFE HANDLE, phlix-shared-017). */
+    private static int $handlePid = 0;
 
     /** @var bool True while a transfer owns the shared handle — the in-flight
      *    law of the SHARED-HANDLE LAW (phlix-shared-001). */
@@ -98,13 +120,26 @@ final class CurlArrTransport implements ArrTransportInterface
      * @param int $maxResponseBytes Hard cap on collected response bytes; the
      *     transfer is aborted mid-body once this many bytes are exceeded
      *     (phlix-shared-032).
-     * @throws InvalidArgumentException When $maxResponseBytes is not positive.
+     * @throws InvalidArgumentException When $maxResponseBytes is not positive,
+     *     or when either timeout knob is below one second (phlix-shared-014):
+     *     0 reaches CURLOPT_TIMEOUT/CONNECTTIMEOUT as UNLIMITED, so a config
+     *     typo silently deletes the deadline this class exists to impose.
      */
     public function __construct(
         private readonly int $timeout = 30,
         private readonly int $connectTimeout = 5,
         private readonly int $maxResponseBytes = self::DEFAULT_MAX_RESPONSE_BYTES
     ) {
+        if ($timeout < 1) {
+            throw new InvalidArgumentException(
+                'CurlArrTransport: timeout must be at least 1 second, got ' . $timeout
+            );
+        }
+        if ($connectTimeout < 1) {
+            throw new InvalidArgumentException(
+                'CurlArrTransport: connectTimeout must be at least 1 second, got ' . $connectTimeout
+            );
+        }
         if ($maxResponseBytes < 1) {
             throw new InvalidArgumentException(
                 'CurlArrTransport: maxResponseBytes must be positive, got ' . $maxResponseBytes
@@ -155,12 +190,26 @@ final class CurlArrTransport implements ArrTransportInterface
 
             $options = $this->buildOptions($method, $url, $headers, $body);
 
+            // FORK-SAFE HANDLE (phlix-shared-017): a handle stamped with a
+            // foreign pid was inherited across a fork — it is the parent's
+            // connection, and running a child transfer on it corrupts both
+            // sides' socket state. Drop the reference (NO curl_close(): the
+            // parent keeps its own descriptor) and rebuild fresh below.
+            // (int) cast: getmypid() is int|false on unsupported platforms;
+            // false can never equal the stored int stamp, so the mismatch
+            // arm stays honest there too.
+            $pid = (int) getmypid();
+            if (self::$handle !== null && self::$handlePid !== $pid) {
+                self::$handle = null;
+            }
+
             if (self::$handle === null) {
                 $handle = curl_init();
                 if ($handle === false) {
                     throw new RuntimeException('curl_init() failed');
                 }
                 self::$handle = $handle;
+                self::$handlePid = $pid;
             } else {
                 curl_reset(self::$handle);
             }
@@ -257,6 +306,16 @@ final class CurlArrTransport implements ArrTransportInterface
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => $this->timeout,
             CURLOPT_CONNECTTIMEOUT => $this->connectTimeout,
+            // Signal-free timeouts (phlix-shared-056): without this pin,
+            // libcurl enforces CURLOPT_TIMEOUT/CONNECTTIMEOUT via a SIGALRM
+            // handler on blocking-resolver builds — hostile to signal-driven
+            // workers sharing the process. Resolver note: with NOSIGNAL set,
+            // the timeout cannot interrupt a blocking DNS lookup unless
+            // libcurl was built with a threaded resolver (or c-ares); on a
+            // classic blocking-resolver build the connect-phase bound then
+            // covers the TCP+TLS handshake only, and a hung resolver can
+            // overshoot the timeout.
+            CURLOPT_NOSIGNAL => 1,
             CURLOPT_HTTPHEADER => $headers,
             // Pin to HTTP/HTTPS only — reject file://, gopher://, ftp:// etc.
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,

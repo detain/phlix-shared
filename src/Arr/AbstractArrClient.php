@@ -64,6 +64,10 @@ abstract class AbstractArrClient
      * Creates a new *arr client.
      *
      * @param string $baseUrl Base URL of the *arr instance (e.g. `http://localhost:7878`).
+     *     Must be http(s) and must not contain CR or LF — a line break here
+     *     would reach the transport as a malformed request line, so it is
+     *     rejected at construction with a RuntimeException, the same law the
+     *     key carries (phlix-shared-061).
      * @param string $apiKey  API key for authentication. Must not contain CR
      *     or LF — such a key would inject a malformed X-Api-Key header, so it
      *     is rejected at construction with a RuntimeException.
@@ -105,6 +109,19 @@ abstract class AbstractArrClient
         if (str_contains($apiKey, "\r") || str_contains($apiKey, "\n")) {
             throw new RuntimeException(
                 'API key must not contain CR or LF — it would inject a malformed X-Api-Key header.'
+            );
+        }
+
+        // Same fail-fast law one argument over (phlix-shared-061): the
+        // scheme check above runs parse_url(), which happily accepts a
+        // newline-bearing URL, so a CR/LF injected through an admin-config
+        // baseUrl used to reach the transport unfiltered and die inside
+        // curl (or an injected transport's own stack) instead of at this
+        // boundary. curl's downstream rejection is not the shared layer's
+        // contract — the boundary's is.
+        if (str_contains($baseUrl, "\r") || str_contains($baseUrl, "\n")) {
+            throw new RuntimeException(
+                'Invalid baseUrl: must not contain CR or LF — it would inject a malformed request line.'
             );
         }
 
@@ -237,7 +254,8 @@ abstract class AbstractArrClient
      *     narrowed per-endpoint shape on their public methods, and consumers must
      *     treat this level as untyped until they do.
      * @throws RuntimeException On network or HTTP errors, a transport
-     *     response that violates the {status:int, body:string} shape, or a
+     *     response that violates the {status:int, body:string} shape, a
+     *     non-2xx status outside the named arms (phlix-shared-013), or a
      *     success body that is not decodable JSON.
      */
     private function request(string $method, string $path, ?array $body): array
@@ -316,6 +334,22 @@ abstract class AbstractArrClient
             throw new RuntimeException(
                 $vendor . ' API redirect not followed (HTTP ' . $httpCode . '): '
                 . SecretRedactor::redactUri($path, $this->apiKey)
+            );
+        }
+
+        // phlix-shared-013: the arms above name 401, 404, >=400 and >=300, so
+        // anything still standing here is <300 — and the only honest success
+        // floor is 200. A status below it (0 or negative from a transport that
+        // never saw a response line, or a 1xx informational) used to fall
+        // through into the SUCCESS path, where the shape and decode checks
+        // relabeled a transport failure as a parse failure. Classify it as
+        // what it is. An honest 2xx-only transport never reaches this arm, so
+        // consumers see zero change; injected doubles that fabricated a
+        // non-2xx "success" now fail loudly instead of returning [].
+        if ($httpCode < 200) {
+            throw new RuntimeException(
+                $vendor . ' transport returned a non-2xx status outside the named arms (HTTP '
+                . $httpCode . '): treated as a transport error'
             );
         }
 
