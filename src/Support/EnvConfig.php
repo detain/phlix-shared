@@ -37,10 +37,16 @@ namespace Phlix\Shared\Support;
  *    default, silently; the server copy keeps its one-line operator warning
  *    in front of the same verdict.
  *
- * The `(int)`-cast law of {@see integer()} ("12x" casts to 12, the old
- * sites' behavior, preserved) is a DISCLOSED divergence from the hub's
- * `is_numeric` guards, which reject "12x" and fall to their default - DESIGN
- * section 6 names the hub boot-behavior change at adoption time.
+ * The `(int)`-cast law of {@see integer()} was the estate's DISCLOSED
+ * divergence from the hub's `is_numeric` guards ("12x" used to cast to 12
+ * where the hub rejects it to its default - DESIGN section 6 named the hub
+ * boot-behavior change at adoption time). The shared-067 cure retires the
+ * divergence: `integer()` now validates the raw shape (is_numeric, plain
+ * integer literal, int-range) before casting, so junk shapes - "12x",
+ * "1e10", and overflow like "9223372036854775808" - fall to the documented
+ * $default instead of the cast's silent verdict. The `(int)` cast is kept
+ * as the documented conversion for values that pass the shape gate, and the
+ * M-SERVER-34 law is untouched: an explicit "0" still survives.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -50,15 +56,38 @@ namespace Phlix\Shared\Support;
 final class EnvConfig
 {
     /**
-     * Read an integer knob: unset/empty -> $default, otherwise the value
-     * cast the way `(int) getenv(...)` casts it (`"12x"` -> 12 - the old
-     * sites' behavior, preserved).
+     * Read an integer knob: unset/empty -> $default; a plain integer literal
+     * inside the 64-bit range -> the value through the documented `(int)`
+     * cast (`"007"` -> 7, `"0"` survives per M-SERVER-34); any other shape
+     * -> $default. Refused shapes (shared-067): trailing junk (`"12x"`),
+     * float/exponent notation (`"12.5"`, `"1e10"`) and overflow
+     * (`"9223372036854775808"`) - the cast used to apply them silently.
      */
     public static function integer(string $name, int $default): int
     {
         $raw = getenv($name);
 
-        return $raw === false || $raw === '' ? $default : (int) $raw;
+        if ($raw === false || $raw === '') {
+            return $default;
+        }
+
+        // Shape gate before the cast (shared-067): is_numeric rejects
+        // trailing junk and hex ("12x", "0x1A") - the hub-guard behavior
+        // this surface used to diverge from; the literal pattern rejects
+        // the float and exponent shapes is_numeric admits ("12.5",
+        // "1e10"); leading zeros are collapsed before filter_var so
+        // "007" reads as 7, and filter_var carries the int-range verdict.
+        // The zero-I/O charter forbids the warn arm, so a refused shape
+        // falls to $default - the documented fallback.
+        if (!is_numeric($raw) || preg_match('/^[+-]?[0-9]+$/', $raw) !== 1) {
+            return $default;
+        }
+
+        $literal = preg_replace('/^([+-]?)0*(?=\d)/', '$1', $raw);
+
+        return $literal !== null && filter_var($literal, FILTER_VALIDATE_INT) !== false
+            ? (int) $raw
+            : $default;
     }
 
     /**
@@ -137,9 +166,13 @@ final class EnvConfig
      * @param bool              $default Answer for unset/empty/junk.
      * @param string            $name    Knob name; the silent shared law does not
      *                                   use it - kept call-compatible with the
-     *                                   server original's warning-bearing signature.
+     *                                   server original's warning-bearing signature,
+     *                                   and defaulted to `''` (shared-070) so a
+     *                                   caller with no knob to name is not made to
+     *                                   invent one. `bool()`/`boolOptOut()` keep
+     *                                   threading the real name.
      */
-    public static function boolValue(string|false|null $raw, bool $default, string $name): bool
+    public static function boolValue(string|false|null $raw, bool $default, string $name = ''): bool
     {
         if (!is_string($raw)) {
             return $default;

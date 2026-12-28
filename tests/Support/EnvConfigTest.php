@@ -53,16 +53,60 @@ final class EnvConfigTest extends TestCase
         self::assertSame($default, EnvConfig::integer(self::KNOB, $default));
     }
 
-    public function test_integer_casts_lead_junk_the_way_getenv_casts_it(): void
+    public function test_integer_reads_plain_literals_and_keeps_the_negative_sign(): void
     {
-        // The (int) law preserved from every old site: leading numeric wins,
-        // trailing junk is dropped ("12x" -> 12). Disclosed divergence from
-        // the hub's is_numeric guards (DESIGN M-12 / section 6).
-        putenv(self::KNOB . '=12x');
-        self::assertSame(12, EnvConfig::integer(self::KNOB, 7));
-
+        // The literal arm of the shared-067 gate: signed integers and
+        // zero-padded literals read through the (int) cast unchanged.
         putenv(self::KNOB . '=-5');
         self::assertSame(-5, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=007');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=+12');
+        self::assertSame(12, EnvConfig::integer(self::KNOB, 7));
+    }
+
+    public function test_integer_refuses_trailing_junk_to_the_default(): void
+    {
+        // shared-067 cure: "12x" no longer casts to 12. The hub's
+        // is_numeric guards always rejected it to the default (DESIGN
+        // M-12 / section 6 named the divergence); the shared surface now
+        // matches, so an env typo can never masquerade as a value.
+        putenv(self::KNOB . '=12x');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=0x1A');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+    }
+
+    public function test_integer_refuses_exponent_and_float_shapes_to_the_default(): void
+    {
+        // is_numeric admits both shapes; the integer knob is a plain
+        // integer literal, so "1e10" and "12.5" fall to the documented
+        // $default instead of the cast's silent verdict.
+        putenv(self::KNOB . '=1e10');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=12.5');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+    }
+
+    public function test_integer_refuses_overflow_and_underflow_to_the_default(): void
+    {
+        // shared-067's saturating-cast convict: beyond PHP_INT_MAX/MIN the
+        // shape gate refuses; the exact boundary literals still read.
+        putenv(self::KNOB . '=9223372036854775808');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=-9223372036854775809');
+        self::assertSame(7, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=' . PHP_INT_MAX);
+        self::assertSame(PHP_INT_MAX, EnvConfig::integer(self::KNOB, 7));
+
+        putenv(self::KNOB . '=' . PHP_INT_MIN);
+        self::assertSame(PHP_INT_MIN, EnvConfig::integer(self::KNOB, 7));
     }
 
     public function test_text_returns_the_raw_value_including_zero(): void
@@ -198,14 +242,33 @@ final class EnvConfigTest extends TestCase
         self::assertTrue(EnvConfig::boolValue('', true, self::KNOB));
     }
 
+    public function test_bool_value_name_is_optional(): void
+    {
+        // shared-070 cure: the silent shared law never reads $name, so a
+        // caller with no knob to name omits it (default ''). The grammar is
+        // identical with and without the diagnostic slot.
+        self::assertTrue(EnvConfig::boolValue('yes', false));
+        self::assertFalse(EnvConfig::boolValue('off', true));
+        self::assertTrue(EnvConfig::boolValue('garbage', true));
+        self::assertFalse(EnvConfig::boolValue('garbage', false));
+        self::assertTrue(EnvConfig::boolValue(false, true));
+        self::assertTrue(EnvConfig::boolValue(null, true));
+        self::assertFalse(EnvConfig::boolValue('', false));
+
+        // The named threading still answers the same verdict.
+        self::assertTrue(EnvConfig::boolValue('yes', false, self::KNOB));
+    }
+
     public function test_readers_never_throw_on_hostile_values(): void
     {
         // chr(255) junk keeps the value a RUNTIME string (the analyzer must
-        // not constant-fold the fixture) and is the cast the old sites made:
-        // (int) of a non-numeric string is 0. No NUL: env values stop at it.
+        // not constant-fold the fixture). No NUL: env values stop at it.
+        // shared-067: the integer reader now refuses the non-numeric shape
+        // to its documented $default instead of the cast's silent 0; the
+        // bool reader's junk verdict (the default) is unchanged.
         putenv(self::KNOB . '=' . chr(255) . chr(255) . chr(255));
 
-        self::assertSame(0, EnvConfig::integer(self::KNOB, 3));
+        self::assertSame(3, EnvConfig::integer(self::KNOB, 3));
         self::assertTrue(EnvConfig::bool(self::KNOB, true));
     }
 }
