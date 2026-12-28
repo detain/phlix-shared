@@ -11,13 +11,6 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Relay;
 
-use InvalidArgumentException;
-
-use function chr;
-use function ord;
-use function strlen;
-use function substr;
-
 /**
  * Encodes and decodes the chunk sub-frames carried inside the payload of an
  * {@see RelayFrameType::HTTP_REQUEST} frame.
@@ -33,25 +26,36 @@ use function substr;
  * frame codec (the chunk is just opaque payload to the binary framer), while
  * allowing a body of any size to stream across many <=65535-byte frames.
  *
+ * The framing law itself lives once in {@see RelayHttpChunkFraming} (the
+ * shared kernel behind the twin request/response codecs); this class is the
+ * request-side surface: it keeps the public constants and static API and
+ * supplies the adapter seams — the head type it serializes and the chunk type
+ * it builds. The kernel carries the refusal labels through verbatim, so every
+ * exception message this class raises names this codec exactly as it did
+ * before the extraction.
+ *
  * @package Phlix\Shared\Relay
  * @since 0.17.0
  */
 final class RelayHttpRequestCodec
 {
     /** HEAD chunk tag byte. */
-    public const TAG_HEAD = 0x01;
+    public const TAG_HEAD = RelayHttpChunkFraming::TAG_HEAD;
 
     /** BODY chunk tag byte. */
-    public const TAG_BODY = 0x02;
+    public const TAG_BODY = RelayHttpChunkFraming::TAG_BODY;
 
     /** END chunk tag byte. */
-    public const TAG_END = 0x03;
+    public const TAG_END = RelayHttpChunkFraming::TAG_END;
 
     /**
      * Largest body slice that fits one frame: 65535 payload bytes minus the
      * 1-byte chunk tag. Producers MUST split larger bodies on this boundary.
      */
-    public const MAX_BODY_CHUNK = 65534;
+    public const MAX_BODY_CHUNK = RelayHttpChunkFraming::MAX_BODY_CHUNK;
+
+    /** Label the kernel puts on every framing refusal raised through this codec. */
+    private const string LABEL = 'RelayHttpRequestCodec';
 
     /**
      * Encode the HEAD chunk for an HTTP_REQUEST frame payload.
@@ -66,7 +70,7 @@ final class RelayHttpRequestCodec
      */
     public static function encodeHead(RelayHttpRequestHead $head): string
     {
-        return chr(self::TAG_HEAD) . $head->toJson();
+        return RelayHttpChunkFraming::encodeHead($head->toJson());
     }
 
     /**
@@ -76,23 +80,13 @@ final class RelayHttpRequestCodec
      *
      * @return string Payload bytes (tag + body).
      *
-     * @throws InvalidArgumentException When the slice exceeds {@see self::MAX_BODY_CHUNK}.
+     * @throws \InvalidArgumentException When the slice exceeds {@see self::MAX_BODY_CHUNK}.
      *
      * @since 0.17.0
      */
     public static function encodeBody(string $bodyChunk): string
     {
-        if (strlen($bodyChunk) > self::MAX_BODY_CHUNK) {
-            throw new InvalidArgumentException(
-                sprintf(
-                    'RelayHttpRequestCodec: body chunk %d exceeds max %d bytes.',
-                    strlen($bodyChunk),
-                    self::MAX_BODY_CHUNK,
-                ),
-            );
-        }
-
-        return chr(self::TAG_BODY) . $bodyChunk;
+        return RelayHttpChunkFraming::encodeBody($bodyChunk, self::LABEL);
     }
 
     /**
@@ -104,7 +98,7 @@ final class RelayHttpRequestCodec
      */
     public static function encodeEnd(): string
     {
-        return chr(self::TAG_END);
+        return RelayHttpChunkFraming::encodeEnd();
     }
 
     /**
@@ -126,13 +120,7 @@ final class RelayHttpRequestCodec
      */
     public static function chunkBody(string $body): array
     {
-        $chunks = [];
-        $length = strlen($body);
-        for ($offset = 0; $offset < $length; $offset += self::MAX_BODY_CHUNK) {
-            $chunks[] = self::encodeBody(substr($body, $offset, self::MAX_BODY_CHUNK));
-        }
-
-        return $chunks;
+        return RelayHttpChunkFraming::chunkBody($body, self::LABEL);
     }
 
     /**
@@ -149,10 +137,7 @@ final class RelayHttpRequestCodec
      */
     public static function chunkBodyIterator(string $body): \Generator
     {
-        $length = strlen($body);
-        for ($offset = 0; $offset < $length; $offset += self::MAX_BODY_CHUNK) {
-            yield self::encodeBody(substr($body, $offset, self::MAX_BODY_CHUNK));
-        }
+        yield from RelayHttpChunkFraming::chunkBodyIterator($body, self::LABEL);
     }
 
     /**
@@ -162,7 +147,7 @@ final class RelayHttpRequestCodec
      *
      * @return RelayHttpRequestChunk
      *
-     * @throws InvalidArgumentException When the payload is empty, the tag is
+     * @throws \InvalidArgumentException When the payload is empty, the tag is
      *                                  unknown, or an END chunk carries
      *                                  trailing bytes after the tag.
      *
@@ -170,40 +155,24 @@ final class RelayHttpRequestCodec
      */
     public static function decode(string $payload): RelayHttpRequestChunk
     {
-        if ($payload === '') {
-            throw new InvalidArgumentException('RelayHttpRequestCodec: empty chunk payload.');
-        }
-
-        $tag = ord($payload[0]);
-        $data = substr($payload, 1);
-
-        return match ($tag) {
-            self::TAG_HEAD => new RelayHttpRequestChunk(
+        return RelayHttpChunkFraming::decode(
+            $payload,
+            self::LABEL,
+            static fn (string $data): RelayHttpRequestChunk => new RelayHttpRequestChunk(
                 RelayHttpRequestChunk::KIND_HEAD,
                 RelayHttpRequestHead::fromJson($data),
                 '',
             ),
-            self::TAG_BODY => new RelayHttpRequestChunk(
+            static fn (string $data): RelayHttpRequestChunk => new RelayHttpRequestChunk(
                 RelayHttpRequestChunk::KIND_BODY,
                 null,
                 $data,
             ),
-            // END is the bare tag byte by contract — trailing bytes
-            // are producer framing bugs and must fail loud, never be dropped
-            // into silence where they would hide data loss.
-            self::TAG_END => strlen($payload) > 1
-                ? throw new InvalidArgumentException(sprintf(
-                    'RelayHttpRequestCodec: END chunk must be the bare tag byte; got %d trailing byte(s).',
-                    strlen($payload) - 1,
-                ))
-                : new RelayHttpRequestChunk(
-                    RelayHttpRequestChunk::KIND_END,
-                    null,
-                    '',
-                ),
-            default => throw new InvalidArgumentException(
-                sprintf('RelayHttpRequestCodec: unknown chunk tag 0x%02X.', $tag),
+            static fn (): RelayHttpRequestChunk => new RelayHttpRequestChunk(
+                RelayHttpRequestChunk::KIND_END,
+                null,
+                '',
             ),
-        };
+        );
     }
 }
