@@ -52,6 +52,14 @@ trait PayloadAssertTraitStub
     /**
      * @param array<string, mixed> $payload
      */
+    protected static function requireIntBoundedStub(array $payload, string $key, ?int $min, ?int $max): int
+    {
+        return self::requireInt($payload, $key, self::CONTEXT, $min, $max);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
     protected static function requireBoolStub(array $payload, string $key): bool
     {
         return self::requireBool($payload, $key, self::CONTEXT);
@@ -168,6 +176,78 @@ final class PayloadAssertTest extends TestCase
         $this->expectExceptionMessage('StubClass "key" must be an integer.');
 
         $this->requireIntStub(['key' => 'not-an-int'], 'key');
+    }
+
+    // --- shared-032 [S-shared-023]: requireInt optional range guard --------
+
+    public function test_require_int_without_bounds_accepts_any_int(): void
+    {
+        // BC law: the unbounded form — every pre-existing call site — keeps
+        // its exact accept set. Only sites that name a bound get stricter.
+        $this->assertSame(PHP_INT_MIN, $this->requireIntStub(['key' => PHP_INT_MIN], 'key'));
+        $this->assertSame(PHP_INT_MAX, $this->requireIntStub(['key' => PHP_INT_MAX], 'key'));
+    }
+
+    public function test_require_int_bounded_accepts_in_range_values(): void
+    {
+        $this->assertSame(0, $this->requireIntBoundedStub(['key' => 0], 'key', 0, 600));
+        $this->assertSame(600, $this->requireIntBoundedStub(['key' => 600], 'key', 0, 600));
+    }
+
+    public function test_require_int_bounded_min_only_rejects_below_floor(): void
+    {
+        $this->assertSame(PHP_INT_MAX, $this->requireIntBoundedStub(['key' => PHP_INT_MAX], 'key', 0, null));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "key" must be an integer >= 0, got -1.');
+
+        $this->requireIntBoundedStub(['key' => -1], 'key', 0, null);
+    }
+
+    public function test_require_int_bounded_max_only_rejects_above_ceiling(): void
+    {
+        $this->assertSame(-PHP_INT_MAX, $this->requireIntBoundedStub(['key' => -PHP_INT_MAX], 'key', null, 0));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "key" must be an integer <= 600, got 601.');
+
+        $this->requireIntBoundedStub(['key' => 601], 'key', null, 600);
+    }
+
+    public function test_require_int_bounded_rejects_above_closed_range(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "key" must be an integer <= 600, got 9223372036854775807.');
+
+        $this->requireIntBoundedStub(['key' => PHP_INT_MAX], 'key', 0, 600);
+    }
+
+    public function test_require_int_bounded_missing_key_keeps_required_message(): void
+    {
+        // Verbatim from the unbounded arm: consumers matching on it keep working.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "missing" is required.');
+
+        $this->requireIntBoundedStub([], 'missing', 0, 600);
+    }
+
+    public function test_require_int_bounded_non_int_keeps_type_message(): void
+    {
+        // The type arm runs before the range arms: a string never reaches
+        // the comparison, so the message stays the pre-existing one.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "key" must be an integer.');
+
+        $this->requireIntBoundedStub(['key' => '5'], 'key', 0, 600);
+    }
+
+    public function test_require_int_impossible_declared_range_throws(): void
+    {
+        // Caller-side law: min > max is a wiring bug, not a payload verdict.
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('StubClass "key" declares an impossible integer range (600 > 0).');
+
+        $this->requireIntBoundedStub(['key' => 5], 'key', 600, 0);
     }
 
     public function test_require_bool_returns_bool_value(): void

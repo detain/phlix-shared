@@ -58,6 +58,50 @@ final class ClaimResponseTest extends TestCase
         ClaimResponse::fromPayload($payload);
     }
 
+    // --- shared-032 [S-shared-023]: wire-int bounds ------------------------
+
+    public function test_zero_expiresIn_is_accepted(): void
+    {
+        // The hub's own rotation leg can emit `max(0, $expiresAt - time())`,
+        // so zero is a live wire value and must keep decoding.
+        $payload = self::full();
+        $payload['expiresIn'] = 0;
+
+        $this->assertSame(0, ClaimResponse::fromPayload($payload)->expiresIn);
+    }
+
+    public function test_expiresIn_at_ceiling_is_accepted(): void
+    {
+        $payload = self::full();
+        $payload['expiresIn'] = 86400;
+
+        $this->assertSame(86400, ClaimResponse::fromPayload($payload)->expiresIn);
+    }
+
+    public function test_negative_expiresIn_throws(): void
+    {
+        $payload = self::full();
+        $payload['expiresIn'] = -1;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('ClaimResponse "expiresIn" must be an integer >= 0, got -1.');
+        ClaimResponse::fromPayload($payload);
+    }
+
+    public function test_absurdly_large_expiresIn_throws(): void
+    {
+        // A `PHP_INT_MAX` lifetime is a hostile or broken payload, not a
+        // pairing TTL: the server would persist it as "never expires".
+        $payload = self::full();
+        $payload['expiresIn'] = PHP_INT_MAX;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'ClaimResponse "expiresIn" must be an integer <= 86400, got ' . PHP_INT_MAX . '.',
+        );
+        ClaimResponse::fromPayload($payload);
+    }
+
     #[DataProvider('provideEmptyRequiredStrings')]
     public function test_empty_required_string_throws(string $field): void
     {

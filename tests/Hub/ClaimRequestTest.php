@@ -89,6 +89,35 @@ final class ClaimRequestTest extends TestCase
         ClaimRequest::fromPayload($payload);
     }
 
+    public function test_hostnameCandidates_over_cap_throws(): void
+    {
+        // The HostGrammar length cap (shared-032) is the grammar's own law,
+        // so it guards this consumer exactly as it guards HeartbeatDto.
+        $payload = self::full();
+        $oversized = [];
+        for ($i = 0; $i < 65; $i++) {
+            $oversized[] = 'host' . $i . '.example';
+        }
+        $payload['hostnameCandidates'] = $oversized;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('ClaimRequest "hostnameCandidates" must carry at most 64 entries, got 65.');
+        ClaimRequest::fromPayload($payload);
+    }
+
+    public function test_hostnameCandidates_at_cap_are_accepted(): void
+    {
+        $payload = self::full();
+        $atCap = [];
+        for ($i = 0; $i < 64; $i++) {
+            $atCap[] = 'host' . $i . '.example';
+        }
+        $payload['hostnameCandidates'] = $atCap;
+
+        $dto = ClaimRequest::fromPayload($payload);
+        $this->assertSame($atCap, $dto->hostnameCandidates);
+    }
+
     #[DataProvider('provideEmptyRequiredStrings')]
     public function test_empty_required_string_throws(string $field): void
     {

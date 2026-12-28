@@ -45,6 +45,14 @@ final readonly class ClaimResponse
     use PayloadAssert;
 
     /**
+     * Wire-law ceiling on `expiresIn`, in seconds. The hub's claim TTL is
+     * 600 s; a day is an order of magnitude above any sane deployment
+     * setting, and anything past it is a hostile or broken payload rather
+     * than a pairing lifetime (shared-032).
+     */
+    private const int MAX_EXPIRES_IN = 86400;
+
+    /**
      * @param string $claimCode   Human-friendly code like "ABCD-1234" the operator pastes on the hub portal.
      * @param int    $expiresIn   Seconds the claim code is valid (master plan says 600).
      * @param string $claimId     UUID — opaque token the server stores so it can poll claim status.
@@ -63,11 +71,13 @@ final readonly class ClaimResponse
      * @param array<string, mixed> $payload
      *
      * Reject arms: `claimCode`/`claimId`/`hubBaseUrl` missing, non-string or
-     * empty; `expiresIn` missing or non-int; `hubBaseUrl` outside the
-     * SECURITY CONTRACT grammar (class docblock).
+     * empty; `expiresIn` missing, non-int or outside the wire-law range
+     * 0…{@see self::MAX_EXPIRES_IN} (a negative or absurd lifetime is not a
+     * TTL); `hubBaseUrl` outside the SECURITY CONTRACT grammar (class
+     * docblock).
      *
-     * @throws InvalidArgumentException When a required field is missing, wrong-typed or empty,
-     *                                  or `hubBaseUrl` is not an acceptable http(s) URL.
+     * @throws InvalidArgumentException When a required field is missing, wrong-typed, empty,
+     *                                  out of range, or `hubBaseUrl` is not an acceptable http(s) URL.
      */
     public static function fromPayload(array $payload): self
     {
@@ -80,7 +90,7 @@ final readonly class ClaimResponse
                 . ' and no userinfo, query or fragment.',
             );
         }
-        $expiresIn = self::requireInt($payload, 'expiresIn', 'ClaimResponse');
+        $expiresIn = self::requireInt($payload, 'expiresIn', 'ClaimResponse', 0, self::MAX_EXPIRES_IN);
 
         return new self(
             claimCode: $claimCode,

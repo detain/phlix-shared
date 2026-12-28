@@ -205,6 +205,31 @@ S-shared-014). The same landing folds the signing-input assembly into one
 private helper shared by `sign()` and `verify()` (shared-020): zero wire
 change, the frozen vectors stay byte-ident.
 
+Changed: **contract** — wire integers are now bounded at the decode seam.
+`Support\PayloadAssert::requireInt()` gained optional `?int $min` / `?int
+$max` parameters enforced after the type arm, and the Hub DTOs name their
+bounds: `HeartbeatDto` `timestamp` 0…253402300799 (the far edge of year
+9999 — a clock reading, not a sentinel), `uptimeSeconds` 0…3153600000 (100
+years), `activeSessions`/`activeTranscodes` 0…1000000, and `ClaimResponse`
+`expiresIn` 0…86400 (the hub's claim TTL is 600 s; a day is ample headroom
+for any deployment setting). `Hub\HostGrammar::parseCandidates()` caps a
+`hostnameCandidates` list at the new public `MAX_CANDIDATES = 64` before
+any per-entry grammar work, so a fed payload cannot make the hub validate
+unbounded advertise material. Previously a bare `is_int()` accepted any
+64-bit value straight through into consumer arithmetic and storage:
+`activeSessions = -1` and a `PHP_INT_MAX` uptime decoded cleanly
+(shared-032). **Stricter decode — honest refusals on hostile input:** that
+is this step's NOTE:contract tag disclosure to both relay consumers
+(`phlix-server`, `phlix-hub`). No value either side actually produces is
+refused — the server's `HubClient::getHostnameCandidates()` emits at most
+ten candidates after `array_unique`, and the hub's `ClaimRequestHandler`
+can emit `expiresIn: max(0, $expiresAt - time())`, which is why zero stays
+legal at that seam. The missing/non-int messages are verbatim from the old
+arms so consumers matching on them keep working; the range arms and the
+over-cap arm are new text. The unbounded call form is untouched, so
+`Auth\JwtClaims` (whose `iat`/`exp` are host-minted, not peer-fed) keeps
+its exact accept set.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

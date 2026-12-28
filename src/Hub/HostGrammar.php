@@ -63,18 +63,37 @@ final class HostGrammar
     private const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
 
     /**
+     * Wire-law ceiling on a `hostnameCandidates` list length (shared-032).
+     *
+     * The estate's producer is bounded far below this:
+     * `HubClient::getHostnameCandidates()` emits at most one configured
+     * public URL, one `SERVER_NAME` and one `SERVER_ADDR` candidate, plus
+     * the `PortForwardService::discoverHostnameCandidates()` arms (lan,
+     * lan-mdns, lan-hostname, public, upnp-mapped) — under ten, and the
+     * list is `array_unique`d. Sixty-four leaves an operator with a large
+     * multi-homed box ample room while refusing a fed payload that would
+     * otherwise stream unbounded advertise material into the hub's storage
+     * and every consumer that renders the list.
+     */
+    public const int MAX_CANDIDATES = 64;
+
+    /**
      * Parse an optional `hostnameCandidates` payload key into a list.
      *
      * Absent → `[]`. Present-but-not-array and non-string entries keep
      * their pre-existing messages verbatim; an entry that fails
      * {@see self::isValidCandidate()} throws naming its zero-based index
      * (the value itself is not echoed — consumers relay these messages).
+     * A list longer than {@see self::MAX_CANDIDATES} throws: the cap is
+     * checked before any per-entry grammar work, so an oversized payload
+     * is refused without paying to validate it.
      *
      * @param array<string, mixed> $payload
      *
      * @return list<string>
      *
-     * @throws InvalidArgumentException When the key is malformed.
+     * @throws InvalidArgumentException When the key is malformed or the list
+     *                                  is longer than {@see self::MAX_CANDIDATES}.
      */
     public static function parseCandidates(array $payload, string $context): array
     {
@@ -83,6 +102,14 @@ final class HostGrammar
         }
         if (!is_array($payload['hostnameCandidates'])) {
             throw new InvalidArgumentException(sprintf('%s "hostnameCandidates" must be a list of strings.', $context));
+        }
+        if (count($payload['hostnameCandidates']) > self::MAX_CANDIDATES) {
+            throw new InvalidArgumentException(sprintf(
+                '%s "hostnameCandidates" must carry at most %d entries, got %d.',
+                $context,
+                self::MAX_CANDIDATES,
+                count($payload['hostnameCandidates']),
+            ));
         }
 
         $candidates = [];

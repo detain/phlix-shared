@@ -323,4 +323,116 @@ final class HeartbeatDtoTest extends TestCase
             'url bad host' => ['https://bad_host.example'],
         ];
     }
+
+    // --- shared-032 [S-shared-023]: wire-int bounds ------------------------
+
+    /**
+     * Every counter the estate actually sends must keep decoding, at the
+     * zero end and at the plausible-high end: `HubClient` sends
+     * `activeSessions: 0` today and the server's uptime leg is a live
+     * `hrtime()` difference.
+     */
+    public function test_boundary_in_range_counters_are_accepted(): void
+    {
+        $payload = self::full();
+        $payload['timestamp'] = 0;
+        $payload['uptimeSeconds'] = 0;
+        $payload['activeSessions'] = 0;
+        $payload['activeTranscodes'] = 0;
+
+        $dto = HeartbeatDto::fromPayload($payload);
+        $this->assertSame(0, $dto->timestamp);
+        $this->assertSame(0, $dto->uptimeSeconds);
+
+        $payload['timestamp'] = 253402300799;
+        $payload['uptimeSeconds'] = 3153600000;
+        $payload['activeSessions'] = 1000000;
+        $payload['activeTranscodes'] = 1000000;
+
+        $dto = HeartbeatDto::fromPayload($payload);
+        $this->assertSame(253402300799, $dto->timestamp);
+        $this->assertSame(1000000, $dto->activeTranscodes);
+    }
+
+    #[DataProvider('provideNegativeWireInts')]
+    public function test_negative_wire_int_throws(string $field): void
+    {
+        // The finding's headline arm: a negative count is not a measurement,
+        // and it rode straight through the old bare is_int() guard into the
+        // hub's storage and arithmetic.
+        $payload = self::full();
+        $payload[$field] = -1;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('HeartbeatDto "' . $field . '" must be an integer >= 0, got -1.');
+        HeartbeatDto::fromPayload($payload);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function provideNegativeWireInts(): array
+    {
+        return [
+            'timestamp' => ['timestamp'],
+            'uptimeSeconds' => ['uptimeSeconds'],
+            'activeSessions' => ['activeSessions'],
+            'activeTranscodes' => ['activeTranscodes'],
+        ];
+    }
+
+    #[DataProvider('provideOversizedWireInts')]
+    public function test_absurdly_large_wire_int_throws(string $field, int $ceiling): void
+    {
+        $payload = self::full();
+        $payload[$field] = PHP_INT_MAX;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'HeartbeatDto "' . $field . '" must be an integer <= ' . $ceiling . ', got ' . PHP_INT_MAX . '.',
+        );
+        HeartbeatDto::fromPayload($payload);
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function provideOversizedWireInts(): array
+    {
+        return [
+            'timestamp' => ['timestamp', 253402300799],
+            'uptimeSeconds' => ['uptimeSeconds', 3153600000],
+            'activeSessions' => ['activeSessions', 1000000],
+            'activeTranscodes' => ['activeTranscodes', 1000000],
+        ];
+    }
+
+    public function test_hostnameCandidates_over_cap_throws(): void
+    {
+        // The cap is refused before any per-entry grammar work, so a fed
+        // payload cannot make the hub validate unbounded advertise material.
+        $payload = self::full();
+        $oversized = [];
+        for ($i = 0; $i < 65; $i++) {
+            $oversized[] = 'host' . $i . '.example';
+        }
+        $payload['hostnameCandidates'] = $oversized;
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('HeartbeatDto "hostnameCandidates" must carry at most 64 entries, got 65.');
+        HeartbeatDto::fromPayload($payload);
+    }
+
+    public function test_hostnameCandidates_at_cap_are_accepted(): void
+    {
+        $payload = self::full();
+        $atCap = [];
+        for ($i = 0; $i < 64; $i++) {
+            $atCap[] = 'host' . $i . '.example';
+        }
+        $payload['hostnameCandidates'] = $atCap;
+
+        $dto = HeartbeatDto::fromPayload($payload);
+        $this->assertSame($atCap, $dto->hostnameCandidates);
+    }
 }
