@@ -42,13 +42,25 @@ use Phlix\Shared\Support\PayloadAssert;
  * the decoded payload here. Constructing a `JwtClaims` from an unverified
  * payload conveys **no** authenticity guarantee.
  *
- * ## Audience (`aud`) handling
+ * ## Audience (`aud`) handling — owned migration row (shared-060 / S-shared-041)
  *
  * {@see self::fromPayload()} defaults a missing `aud` to {@see self::AUD_SERVER}
  * as a deliberate v0.10.x backward-compat shim for legacy tokens minted by
- * `JwtHandler` before the field existed. Once every issuer emits `aud`,
- * consumers should migrate to {@see self::fromPayloadStrict()}, which throws
- * on a missing `aud` instead of defaulting.
+ * `JwtHandler` before the field existed. The migration this shim awaits is
+ * no longer an untracked note: it is an owned estate row.
+ *
+ * TRIGGER (explicit): once every issuer in the estate carries `aud` on the
+ * tokens it mints — the `phlix-server` `JwtHandler`, the `phlix-hub` JWT
+ * issuers, and the Trakt plugin issuer — the `fromPayload()` default flips
+ * to strict: a missing `aud` becomes the malformed-token throw that
+ * {@see self::fromPayloadStrict()} already performs, and the tolerant
+ * default retires.
+ *
+ * CONTRACT: that flip changes decode acceptance for tokens that omit `aud`,
+ * so it is owner-gated and must ship with tag disclosure (breaking-change
+ * stamp in the version marker and CHANGELOG), never as a quiet patch.
+ * Nothing in this paragraph changes behavior today — it names the trigger
+ * and assigns the debt.
  *
  * ## Round-trip / `toPayload()` asymmetry (deliberate)
  *
