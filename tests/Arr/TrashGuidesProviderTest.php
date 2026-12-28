@@ -895,9 +895,14 @@ class TrashGuidesProviderTest extends TestCase
             (int) $method->getEndLine() - (int) $method->getStartLine() + 1
         ));
         $this->assertStringContainsString(
-            '@file_get_contents($url, false, $context, 0, $maxBytes + 1)',
+            '@fopen($url, \'rb\', false, $context)',
             $body,
-            'the read itself must stay bounded at cap + 1 bytes, suppressed via the load-bearing @'
+            'the dial must stay @-suppressed (S-shared-009 visibility law)'
+        );
+        $this->assertStringContainsString(
+            '$maxBytes + 1 - strlen($body)',
+            $body,
+            'the chunk loop must stay bounded: at most cap + 1 bytes are pulled across the read'
         );
     }
 
@@ -1531,7 +1536,7 @@ class TrashGuidesProviderTest extends TestCase
 
         $observedByAppHook = array_filter(
             $seen,
-            static fn (string $message): bool => str_contains($message, 'file_get_contents')
+            static fn (string $message): bool => str_contains($message, 'Unable to find the wrapper')
         );
         $this->assertNotEmpty(
             $observedByAppHook,
@@ -1572,5 +1577,319 @@ class TrashGuidesProviderTest extends TestCase
             self::assertTrue(stream_wrapper_restore('https'));
             $provider->clearCache();
         }
+    }
+
+    /**
+     * S-shared-013 (shared-072): the https gate reads the scheme
+     * case-insensitively (RFC 3986 §3.1). HTTPS:// is the same scheme as
+     * https:// and is accepted — the walk proceeds over the seam and the
+     * verbatim spelling is what the seam is handed (the gate polices, it does
+     * not rewrite).
+     */
+    public function testHttpsGateAcceptsUppercaseSchemeSpelling(): void
+    {
+        /** @var list<string> $dialed */
+        $dialed = [];
+        $transport = static function (string $url, float $timeoutSeconds) use (&$dialed): array {
+            $dialed[] = $url;
+
+            return ['body' => '{"ok":true}', 'headers' => ['HTTP/1.1 200 OK']];
+        };
+        $provider = new TrashGuidesProvider(null, $transport);
+
+        $body = $this->invokeSeamFetch($provider, 'HTTPS://raw.example.invalid/guides.json');
+
+        $this->assertSame('{"ok":true}', $body);
+        $this->assertSame(['HTTPS://raw.example.invalid/guides.json'], $dialed);
+    }
+
+    /**
+     * S-shared-013 (shared-072): case-insensitivity cuts both ways — a
+     * foreign scheme in ANY spelling is still refused, and the diagnostic
+     * names the scheme exactly as parse_url reported it (the caller's own
+     * spelling, uppercased included).
+     */
+    #[DataProvider('provideUppercaseForeignSchemes')]
+    public function testHttpsGateRefusesForeignSchemesInAnyCase(string $url, string $schemeText): void
+    {
+        $provider = new TrashGuidesProvider();
+        $fetchUrl = new \ReflectionMethod(TrashGuidesProvider::class, 'fetchUrl');
+
+        try {
+            $fetchUrl->invoke($provider, $url);
+            $this->fail('a foreign scheme must stay refused regardless of case: ' . $url);
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(
+                'TRaSH-Guides fetch refused: only https:// URLs are allowed (got scheme ' . $schemeText . ')',
+                $exception->getMessage()
+            );
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideUppercaseForeignSchemes(): array
+    {
+        return [
+            'uppercase FILE' => ['FILE:///etc/passwd', '"FILE"'],
+            'uppercase HTTP' => ['HTTP://raw.example.invalid/x.json', '"HTTP"'],
+            'mixed-case Http' => ['HtTp://raw.example.invalid/x.json', '"HtTp"'],
+            'lowercase file still refused' => ['file:///etc/passwd', '"file"'],
+        ];
+    }
+
+    /**
+     * S-shared-013 (shared-022): the stream context pins TLS verification
+     * explicitly — verify_peer and verify_peer_name true, allow_self_signed
+     * false — instead of inheriting whatever a host php.ini relaxed. The
+     * seam-less path is the one a resident worker without an injected
+     * transport dials, so the posture must be in the context, not in defaults.
+     */
+    public function testStreamContextPinsTlsVerification(): void
+    {
+        $createContext = new \ReflectionMethod(TrashGuidesProvider::class, 'createStreamContext');
+        /** @var resource $context */
+        $context = $createContext->invoke(new TrashGuidesProvider(), 5.0);
+
+        $options = stream_context_get_options($context);
+
+        $this->assertArrayHasKey('ssl', $options, 'the fetch must ship an explicit ssl block');
+        $this->assertTrue($options['ssl']['verify_peer'] ?? null, 'certificate verification must be pinned ON');
+        $this->assertTrue($options['ssl']['verify_peer_name'] ?? null, 'peer-name verification must be pinned ON');
+        $this->assertFalse($options['ssl']['allow_self_signed'] ?? null, 'self-signed chains must stay refused');
+
+        // The hop-walk law itself is unchanged and still context-enforced.
+        $this->assertSame(0, $options['http']['follow_location'] ?? null);
+    }
+
+    /**
+     * S-shared-013 (shared-019): RFC 3986 §5.2.4 remove_dot_segments, the
+     * literal algorithm, table-tested against the spec's own reference cases
+     * plus the forms raw/CDN redirects emit. Dot-LOOKALIKE segments must
+     * survive untouched.
+     */
+    #[DataProvider('provideDotSegmentPaths')]
+    public function testRemoveDotSegmentsFollowsRfc3986(string $path, string $expected): void
+    {
+        $method = new \ReflectionMethod(TrashGuidesProvider::class, 'removeDotSegments');
+
+        $this->assertSame($expected, $method->invoke(null, $path));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideDotSegmentPaths(): array
+    {
+        return [
+            'no dots' => ['/a/b/c', '/a/b/c'],
+            'empty' => ['', ''],
+            'single dot segment' => ['/a/./b', '/a/b'],
+            'trailing dot' => ['/a/.', '/a/'],
+            'dotdot pops' => ['/a/b/../c', '/a/c'],
+            'dotdot past root clamps' => ['/a/../../b', '/b'],
+            'leading dotdot clamps' => ['/../b', '/b'],
+            'rfc 5.2.4 walk-through' => ['/a/b/c/./../../g', '/a/g'],
+            'rfc relative form' => ['mid/content=5/../6', 'mid/6'],
+            'bare dot' => ['.', ''],
+            'bare dotdot' => ['..', ''],
+            'relative dot prefix' => ['./a', 'a'],
+            'dot-lookalikes survive' => ['/.../a/..../b', '/.../a/..../b'],
+            'dotted name survives' => ['/a/b../c', '/a/b../c'],
+            'trailing dotdot' => ['/a/b/..', '/a/'],
+            'all the way up' => ['/a/b/c/../../..', '/'],
+        ];
+    }
+
+    /**
+     * S-shared-013 (shared-019): the normalization is WIRED — a redirect
+     * target reaching the seam arrives dot-segment-free, both root-relative
+     * and path-relative, so the raw `/a/../b` spelling is never dialed.
+     */
+    public function testRedirectTargetsAreDotSegmentNormalizedBeforeDialing(): void
+    {
+        /** @var list<string> $dialed */
+        $dialed = [];
+        $transport = static function (string $url, float $timeoutSeconds) use (&$dialed): array {
+            $dialed[] = $url;
+            if (count($dialed) === 1) {
+                return [
+                    'body' => '',
+                    'headers' => ['HTTP/1.1 301 Moved Permanently', 'Location: /a/../b.json'],
+                ];
+            }
+            if (count($dialed) === 2) {
+                return [
+                    'body' => '',
+                    'headers' => [
+                        'HTTP/1.1 302 Found',
+                        'Location: x/../../y.json',
+                    ],
+                ];
+            }
+
+            return ['body' => '{"done":true}', 'headers' => ['HTTP/1.1 200 OK']];
+        };
+        $provider = new TrashGuidesProvider(null, $transport);
+
+        $body = $this->invokeSeamFetch($provider, 'https://raw.example.invalid/docs/hop1.json');
+
+        $this->assertSame('{"done":true}', $body);
+        $this->assertSame(
+            [
+                'https://raw.example.invalid/docs/hop1.json',
+                // Root-relative: /a/../b.json collapses to /b.json.
+                'https://raw.example.invalid/b.json',
+                // Path-relative off /a/: a/./../y.json... collapses to /y.json.
+                'https://raw.example.invalid/y.json',
+            ],
+            $dialed
+        );
+    }
+
+    /**
+     * S-shared-013 (shared-018): the deadline is checked INSIDE the read,
+     * not only between hops. A dribbling https wrapper returns one byte per
+     * 20 ms forever and never reaches EOF: with a 50 ms budget the walk must
+     * throw the mid-read deadline refusal, proving the chunk loop — not the
+     * hop boundary — is what stopped it.
+     */
+    public function testDeadlineIsCheckedMidReadNotJustBetweenHops(): void
+    {
+        $provider = new TrashGuidesProvider(null, null, 0.05);
+        $fetchUrl = new \ReflectionMethod(TrashGuidesProvider::class, 'fetchUrl');
+
+        self::assertTrue(stream_wrapper_unregister('https'));
+        self::assertTrue(stream_wrapper_register('https', DribblingTrashGuidesWrapper::class));
+        try {
+            $fetchUrl->invoke($provider, 'https://raw.example.invalid/guides.json');
+            $this->fail('a never-ending dribble must be stopped by the mid-read deadline check');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringStartsWith(
+                'Failed to fetch TRaSH-Guides data from: https://raw.example.invalid/guides.json',
+                $exception->getMessage()
+            );
+            $this->assertStringContainsString(
+                '(overall 0.05-second fetch deadline elapsed during the read)',
+                $exception->getMessage()
+            );
+        } finally {
+            self::assertTrue(stream_wrapper_unregister('https'));
+            self::assertTrue(stream_wrapper_restore('https'));
+        }
+
+        $this->assertGreaterThanOrEqual(
+            1,
+            DribblingTrashGuidesWrapper::$reads,
+            'at least one chunk must have been pulled before the deadline fired'
+        );
+    }
+
+    /**
+     * S-shared-013 (shared-048): snapshot-and-compare on the failure leg.
+     * A stale error_get_last() entry from unrelated earlier code must NOT be
+     * dressed up as this fetch's cause: when the dial raises nothing fresh
+     * (every warning in the window is consumed by the test's own handler, so
+     * error_get_last never changes), the RuntimeException chains no previous.
+     * A naive "chain error_get_last()" implementation is caught red here — it
+     * chains the stale marker.
+     */
+    public function testStaleLastErrorIsNotChainedWhenTheReadRaisesNothingFresh(): void
+    {
+        // Seed a stale entry BEFORE the fetch window (suppressed: it reaches
+        // error_get_last, which is exactly the hazard under test).
+        @trigger_error('px-stale-marker-not-this-fetch', E_USER_WARNING);
+        $this->assertSame('px-stale-marker-not-this-fetch', error_get_last()['message'] ?? null);
+
+        $provider = new TrashGuidesProvider();
+        $fetchUrl = new \ReflectionMethod(TrashGuidesProvider::class, 'fetchUrl');
+
+        self::assertTrue(stream_wrapper_unregister('https'));
+        set_error_handler(static fn (): bool => true);
+        try {
+            $fetchUrl->invoke($provider, 'https://raw.example.invalid/guides.json');
+            $this->fail('the fetch must fail closed on the missing wrapper');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringStartsWith(
+                'Failed to fetch TRaSH-Guides data from: https://raw.example.invalid/guides.json',
+                $exception->getMessage()
+            );
+            $this->assertNull(
+                $exception->getPrevious(),
+                'S-shared-013: a stale unrelated warning must not masquerade as the fetch cause'
+            );
+        } finally {
+            restore_error_handler();
+            self::assertTrue(stream_wrapper_restore('https'));
+        }
+    }
+}
+
+/**
+ * In-file stream-wrapper fixture for the mid-read deadline test
+ * (S-shared-013): hands one byte per read with a 20 ms pause and never
+ * reports EOF, so only a deadline check INSIDE the read loop can end the
+ * walk. Co-located with its only consumer, outside the autoloadable
+ * namespace (the phpcs-tests ruleset's classified MultipleClasses idiom).
+ */
+final class DribblingTrashGuidesWrapper
+{
+    /**
+     * Hard ceiling on fake reads: a correct implementation never gets here
+     * (the mid-read deadline fires after a handful of chunks), but a mutant
+     * without the check must still END — with a body that then fails the
+     * 2xx/status law — instead of hanging the suite forever.
+     */
+    private const MAX_FAKE_READS = 200;
+
+    /** @var int Chunks handed out — the test's witness that the loop ran. */
+    public static int $reads = 0;
+
+    /** @var resource|null The stream context, as PHP hands it to wrappers. */
+    public $context;
+
+    private bool $started = false;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$opened_path): bool
+    {
+        self::$reads = 0;
+        $this->started = true;
+
+        return true;
+    }
+
+    public function stream_read(int $count): string
+    {
+        if (!$this->started || self::$reads >= self::MAX_FAKE_READS) {
+            return '';
+        }
+        self::$reads++;
+        usleep(20000);
+
+        return 'x';
+    }
+
+    public function stream_eof(): bool
+    {
+        return self::$reads >= self::MAX_FAKE_READS;
+    }
+
+    public function stream_set_option(int $option, int $arg1, ?int $arg2): bool
+    {
+        return false;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function stream_stat(): array
+    {
+        return [];
+    }
+
+    public function stream_close(): void
+    {
+        $this->started = false;
     }
 }

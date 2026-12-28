@@ -45,6 +45,20 @@ use RuntimeException;
  * end — absent or truthy keeps the fetch ladders live, an explicit false
  * refuses every cold path before anything is dialed; the knob is no longer
  * phantom in either direction.
+ * The fetch-correctness round (S-shared-013) tightened the same walk five
+ * ways: the deadline is now enforced MID-READ — the stream body is pulled
+ * in chunks and every chunk checks the budget first, so a wrapper that
+ * dribbles bytes can no longer renew the per-hop activity timeout forever
+ * (contract note: worst-case fetch latency shrinks, the deadline can now
+ * fire inside a hop); the failure diagnostic snapshot-compares
+ * error_get_last() around the dial, so a stale unrelated warning can no
+ * longer masquerade as this fetch's cause; the stream context pins TLS
+ * verification explicitly (verify_peer and verify_peer_name true,
+ * allow_self_signed false) instead of trusting implicit wrapper defaults;
+ * every resolved redirect target passes RFC 3986 §5.2.4
+ * remove_dot_segments before the next hop is dialed; and the https gate
+ * reads the scheme case-insensitively per RFC 3986 §3.1 — HTTPS:// is the
+ * same accepted scheme as https://, while FILE:// stays refused.
  * The class was hardened in place (2026-11-06): wrapper
  * auto-follow is OFF — every redirect target is resolved from the response
  * headers and re-validated against the https gate before the next hop is
@@ -506,8 +520,12 @@ class TrashGuidesProvider
      *
      * The whole walk runs on ONE deadline ({@see self::FETCH_DEADLINE_SECONDS},
      * constructor-overridable): each hop gets only the remaining budget as its
-     * timeout, and an exhausted budget throws before another dial is made
-     * (phlix-shared-009 — previously the per-hop 30 s renewed forever).
+     * timeout, an exhausted budget throws before another dial is made
+     * (phlix-shared-009 — previously the per-hop 30 s renewed forever), and on
+     * the stream path the deadline is re-checked BEFORE EVERY CHUNK of the
+     * read, so a slow-dribbling server cannot renew the activity timeout
+     * forever inside one hop (S-shared-013 — the check used to be between
+     * hops only).
      *
      * Every hop's body is read under a byte ceiling ({@see self::MAX_RESPONSE_BYTES}):
      * an oversize response is refused instead of buffered whole — on the seam
@@ -540,7 +558,12 @@ class TrashGuidesProvider
                 );
             }
 
-            [$body, $responseHeaders] = $this->fetchOneHop($current, $remainingSeconds, $maxBytes);
+            [$body, $responseHeaders] = $this->fetchOneHop(
+                $current,
+                $remainingSeconds,
+                $deadlineAtNs,
+                $maxBytes
+            );
 
             $target = $this->redirectTargetFromHeaders($responseHeaders, $current);
             if ($target === null) {
@@ -586,13 +609,18 @@ class TrashGuidesProvider
      * @param float  $remainingSeconds  Deadline budget left for this hop —
      *                                  handed to the seam and used as the
      *                                  stream timeout alike.
+     * @param int    $deadlineAtNs      Absolute hrtime() nanosecond instant
+     *                                  the whole walk must finish before —
+     *                                  checked per chunk inside the stream
+     *                                  read, not just between hops
+     *                                  (S-shared-013).
      * @param int    $maxBytes          Body byte ceiling for this hop.
      *
      * @return array{0: string, 1: list<string>}
      *
      * @throws RuntimeException On a read failure or a seam shape violation.
      */
-    private function fetchOneHop(string $url, float $remainingSeconds, int $maxBytes): array
+    private function fetchOneHop(string $url, float $remainingSeconds, int $deadlineAtNs, int $maxBytes): array
     {
         if ($this->transport !== null) {
             /** @var mixed $result */
@@ -601,7 +629,7 @@ class TrashGuidesProvider
             return $this->requireTransportResult($result, $url, $maxBytes);
         }
 
-        return $this->readUrlBody($url, $this->createStreamContext($remainingSeconds), $maxBytes);
+        return $this->readUrlBody($url, $this->createStreamContext($remainingSeconds), $deadlineAtNs, $maxBytes);
     }
 
     /**
@@ -664,6 +692,13 @@ class TrashGuidesProvider
      * overall deadline as this hop's activity timeout, and the honest
      * Accept/User-Agent headers.
      *
+     * The TLS leg is PINNED, not defaulted (S-shared-013): verify_peer and
+     * verify_peer_name are explicitly true and allow_self_signed is
+     * explicitly false, so the fetch cannot silently inherit a host php.ini
+     * (or stream-default) relaxation that turns certificate checking off —
+     * a TRaSH-Guides response flows straight into the *arr supply chain and
+     * must ride an authenticated channel regardless of host posture.
+     *
      * @param float $remainingSeconds This hop's activity timeout — the overall
      *                                deadline's remaining budget.
      *
@@ -682,6 +717,11 @@ class TrashGuidesProvider
                     'Accept: application/json',
                     'User-Agent: Phlix-Media-Server/' . Version::VERSION,
                 ],
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'allow_self_signed' => false,
             ],
         ]);
     }
@@ -712,6 +752,18 @@ class TrashGuidesProvider
      * a poisoned redirect — cannot turn this fetch into a local read
      * (`file://`, `php://`, …) whose content lands in the *arr supply chain.
      *
+     * Scheme comparison is CASE-INSENSITIVE (S-shared-013, RFC 3986 §3.1:
+     * "scheme names are case-insensitive"): `HTTPS://` is the same scheme as
+     * `https://` and is accepted, while `FILE://` stays refused exactly like
+     * `file://`. The prior byte-comparison `str_starts_with` accepted only
+     * the lowercase spelling — an uppercase spelling was refused while its
+     * own diagnostic quoted scheme "HTTPS", a gate that contradicted the RFC
+     * it enforced — and any wrapper whose scheme match is case-insensitive
+     * treats the two spellings alike, so the gate must not be stricter than
+     * the mechanism it polices in the refusing direction only. The refusal
+     * message keeps naming the scheme EXACTLY as parse_url reported it (the
+     * caller's spelling), which is the honest diagnostic.
+     *
      * @param string $candidate The URL about to be dialed.
      *
      * @return string The same URL, once the gate has accepted it.
@@ -720,7 +772,7 @@ class TrashGuidesProvider
      */
     private function requireHttpsUrl(string $candidate): string
     {
-        if (!str_starts_with($candidate, 'https://')) {
+        if (strncasecmp($candidate, 'https://', 8) !== 0) {
             /** @var string|null $scheme */
             $scheme = parse_url($candidate, PHP_URL_SCHEME);
             throw new RuntimeException(
@@ -748,54 +800,156 @@ class TrashGuidesProvider
      * but never dropped, and other code's warnings reach the application
      * handler uninterrupted.
      *
-     * The read stays length-bounded — at most `$maxBytes + 1` bytes are
-     * pulled, and reaching the extra byte is the oversize verdict (the body
-     * is dropped, never decoded).
+     * S-shared-013 hardened the same read three ways:
+     * - It is a CHUNK LOOP, not one file_get_contents: every chunk re-checks
+     *   the absolute walk deadline before pulling more bytes, so a server
+     *   that dribbles a byte per activity-timeout window can no longer renew
+     *   the hop timeout forever (the between-hops check alone only fired
+     *   once the hop was already done). Contract note: worst-case fetch
+     *   latency shrinks — the deadline can now fire mid-hop.
+     * - The read stays length-bounded — at most `$maxBytes + 1` bytes are
+     *   pulled across all chunks, and reaching the extra byte is the
+     *   oversize verdict (the body is dropped, never decoded).
+     * - The captured diagnostic is a SNAPSHOT-AND-COMPARE: error_get_last()
+     *   is read around the dial and only chains when it CHANGED. A bare
+     *   "chain error_get_last()" masquerades as this fetch's cause whatever
+     *   unrelated warning the process last raised — a stale entry from
+     *   earlier code (or an identical failure from an earlier fetch) rode the
+     *   chain as if the wrapper had spoken just now. Because two byte-identical
+     *   failures can legitimately follow each other, the baseline is first
+     *   stamped with a call-unique marker error ({@see self::markLastError()})
+     *   so "no new error" and "the same error again" are distinguishable.
      *
-     * @param string   $url      The URL to read.
-     * @param resource $context  Stream context for the read.
-     * @param int      $maxBytes Body byte ceiling (>= 1).
+     * @param string   $url          The URL to read.
+     * @param resource $context      Stream context for the read.
+     * @param int      $deadlineAtNs Absolute hrtime() nanosecond instant the
+     *                               walk must finish before; checked before
+     *                               every chunk.
+     * @param int      $maxBytes     Body byte ceiling (>= 1).
      *
      * @return array{0: string, 1: list<string>} Response body and the response
      *         header stack the wrapper reported.
      *
-     * @throws RuntimeException When the read fails or the body exceeds $maxBytes.
+     * @throws RuntimeException When the read fails, the deadline elapses
+     *                          mid-read, or the body exceeds $maxBytes.
      */
-    private function readUrlBody(string $url, mixed $context, int $maxBytes = self::MAX_RESPONSE_BYTES): array
-    {
+    private function readUrlBody(
+        string $url,
+        mixed $context,
+        int $deadlineAtNs,
+        int $maxBytes = self::MAX_RESPONSE_BYTES
+    ): array {
         $maxBytes = max(1, $maxBytes);
         /** @var list<string> $http_response_header */
         $http_response_header = [];
 
-        // The leading '@' is load-bearing: it is carried by the SHR-2
-        // source-pin needle in tests/Arr/TrashGuidesProviderTest.php
-        // (readUrlBody byte-cap test) and pinned behaviorally by the
-        // failOnWarning harness — the memo-refetch and captured-error tests
-        // trip on the raw wrapper warning without it. The handler-neutrality
-        // lex keeps the global set_error_handler/restore_error_handler swap
-        // dead; it does NOT observe the '@'.
-        /** @var string|false $body */
-        $body = @file_get_contents($url, false, $context, 0, $maxBytes + 1);
+        // The leading '@' on the dial is load-bearing: it keeps the wrapper's
+        // failure warning off the display while still letting any application
+        // error hook observe it (S-shared-009 visibility law). The byte-cap
+        // behavior it used to be pinned through (`@file_get_contents(..., 0,
+        // $maxBytes + 1)`) is now pinned through the chunk loop below.
+        $errorSnapshot = $this->markLastError();
+
+        /** @var resource|false $handle */
+        $handle = @fopen($url, 'rb', false, $context);
         /** @var list<string> $responseHeaders */
         $responseHeaders = $http_response_header;
 
-        if ($body === false) {
-            $lastError = error_get_last();
-            $capturedError = $lastError === null
-                ? null
-                : new ErrorException($lastError['message'], 0, $lastError['type']);
-
-            throw new RuntimeException('Failed to fetch TRaSH-Guides data from: ' . $url, 0, $capturedError);
-        }
-
-        if (strlen($body) > $maxBytes) {
+        if ($handle === false) {
             throw new RuntimeException(
-                'Failed to fetch TRaSH-Guides data from: ' . $url
-                . ' (response exceeds the ' . $maxBytes . '-byte cap)'
+                'Failed to fetch TRaSH-Guides data from: ' . $url,
+                0,
+                $this->capturedWrapperError($errorSnapshot)
             );
         }
 
+        try {
+            $body = '';
+
+            while (true) {
+                if ((int) hrtime(true) >= $deadlineAtNs) {
+                    throw new RuntimeException(
+                        'Failed to fetch TRaSH-Guides data from: ' . $url
+                        . ' (overall ' . (string) $this->fetchDeadlineSeconds
+                        . '-second fetch deadline elapsed during the read)'
+                    );
+                }
+
+                // Pull at most one chunk, and never more than the extra byte
+                // that decides the oversize verdict.
+                $remaining = $maxBytes + 1 - strlen($body);
+                $chunk = fread($handle, max(1, min(8192, $remaining)));
+                if ($chunk === false) {
+                    throw new RuntimeException(
+                        'Failed to fetch TRaSH-Guides data from: ' . $url,
+                        0,
+                        $this->capturedWrapperError($errorSnapshot)
+                    );
+                }
+                if ($chunk === '') {
+                    break;
+                }
+
+                $body .= $chunk;
+
+                if (strlen($body) > $maxBytes) {
+                    throw new RuntimeException(
+                        'Failed to fetch TRaSH-Guides data from: ' . $url
+                        . ' (response exceeds the ' . $maxBytes . '-byte cap)'
+                    );
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+
         return [$body, $responseHeaders];
+    }
+
+    /**
+     * Stamp error_get_last() with a call-unique baseline before a dial.
+     *
+     * The snapshot-and-compare (S-shared-013) needs a baseline that no
+     * genuine fetch failure can equal: two identical wrapper failures
+     * produce byte-identical error entries, so a bare pre-snapshot could
+     * read "the same error again" as "no new error". The stamp is a
+     * `@`-suppressed fopen of a never-existing random path — its warning
+     * lands in error_get_last() naming the unique nonce, and every error
+     * raised after it differs in content by construction.
+     *
+     * @return array{message: string, file: string, line: int, type: int}|null
+     *         The stamped baseline, exactly as error_get_last() reported it.
+     */
+    private function markLastError(): ?array
+    {
+        $nonce = 'px-tg-err-' . bin2hex(random_bytes(8));
+        @fopen('/dev/null/' . $nonce, 'rb');
+
+        return error_get_last();
+    }
+
+    /**
+     * Decide what (if anything) the wrapper actually said during this dial.
+     *
+     * Compares the current error_get_last() against the baseline snapshot:
+     * unchanged (or nothing recorded at all) means this fetch's failure came
+     * with no fresh wrapper diagnostic, and a stale unrelated warning must
+     * NOT be dressed up as the cause — the chain stays empty.
+     *
+     * @param array<array-key, mixed>|null $snapshot Baseline from
+     *                                               {@see self::markLastError()}.
+     *
+     * @return ErrorException|null The fresh diagnostic as an exception, or
+     *                             null when nothing new was recorded.
+     */
+    private function capturedWrapperError(?array $snapshot): ?ErrorException
+    {
+        $lastError = error_get_last();
+        if ($lastError === null || $lastError === $snapshot) {
+            return null;
+        }
+
+        return new ErrorException($lastError['message'], 0, $lastError['type']);
     }
 
     /**
@@ -846,6 +1000,16 @@ class TrashGuidesProvider
      * the request scheme), root-relative (anchors on the authority), and
      * path-relative (resolves against the base directory).
      *
+     * The two forms whose path this helper CONSTRUCTS (root-relative and
+     * path-relative) pass through RFC 3986 §5.2.4 remove_dot_segments
+     * (S-shared-013) before the URL is assembled, so a `Location: ../x` or
+     * `Location: /a/../b` hop lands on the normalized target the RFC
+     * mandates — the raw `/docs/a/../x` spelling (whose interpretation an
+     * arbitrary dialer might skip) never reaches the next dial. An
+     * absolute-with-scheme target is still returned verbatim: rewriting
+     * another authority's path is nobody's business but its own, and the
+     * security law on that form is the caller's https gate.
+     *
      * @param string $base   The URL just requested (resolution base).
      * @param string $target The reference form reported by the wrapper.
      *
@@ -876,7 +1040,7 @@ class TrashGuidesProvider
         $authority = $scheme . '://' . $host . $port;
 
         if (str_starts_with($target, '/')) {
-            return $authority . $target;
+            return $authority . self::removeDotSegments($target);
         }
 
         $basePath = is_array($parts) && isset($parts['path']) && is_string($parts['path'])
@@ -884,10 +1048,78 @@ class TrashGuidesProvider
             : '';
         $slash = strrpos($basePath, '/');
         if ($slash === false) {
-            return $authority . '/' . $target;
+            return $authority . self::removeDotSegments('/' . $target);
         }
 
-        return $authority . substr($basePath, 0, $slash + 1) . $target;
+        return $authority
+            . self::removeDotSegments(substr($basePath, 0, $slash + 1) . $target);
+    }
+
+    /**
+     * RFC 3986 §5.2.4 "Remove Dot Segments" (pure, S-shared-013).
+     *
+     * The literal algorithm, applied to every path this class constructs
+     * from a redirect reference. Input is the merged path (leading '/' for
+     * an absolute path); output is the same path with `.` and `..` segments
+     * resolved: `./` prefixes dropped, `/./` collapsed, `/../` popping one
+     * output segment, bare `.`/`..` removed, and every other segment moved
+     * whole — which is what keeps dot-LOOKALIKE segments (`...`, `.hidden`,
+     * `g..`) intact, exactly as the RFC requires.
+     *
+     * @param string $path The merged, unresolved path.
+     *
+     * @return string The normalized path.
+     */
+    private static function removeDotSegments(string $path): string
+    {
+        $output = '';
+        $input = $path;
+
+        while ($input !== '') {
+            if (str_starts_with($input, '../')) {
+                $input = substr($input, 3);
+            } elseif (str_starts_with($input, './')) {
+                $input = substr($input, 2);
+            } elseif (str_starts_with($input, '/./')) {
+                $input = '/' . substr($input, 3);
+            } elseif ($input === '/.') {
+                $input = '/';
+            } elseif (str_starts_with($input, '/../')) {
+                $input = '/' . substr($input, 4);
+                $output = self::dropLastSegment($output);
+            } elseif ($input === '/..') {
+                $input = '/';
+                $output = self::dropLastSegment($output);
+            } elseif ($input === '.' || $input === '..') {
+                $input = '';
+            } else {
+                $next = strpos($input, '/', 1);
+                if ($next === false) {
+                    $output .= $input;
+                    $input = '';
+                } else {
+                    $output .= substr($input, 0, $next);
+                    $input = substr($input, $next);
+                }
+            }
+        }
+
+        return $output;
+    }
+
+    /**
+     * Drop the last '/'-delimited segment (and its preceding '/') from a
+     * remove-dot-segments output buffer (pure).
+     *
+     * @param string $output The output buffer so far.
+     *
+     * @return string The buffer with its final segment removed.
+     */
+    private static function dropLastSegment(string $output): string
+    {
+        $slash = strrpos($output, '/');
+
+        return $slash === false ? '' : substr($output, 0, $slash);
     }
 
     /**
