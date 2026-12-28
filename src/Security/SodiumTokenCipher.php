@@ -70,9 +70,88 @@ use RuntimeException;
  *  - untagged values still pass through byte-identical (legacy plaintext),
  *    with a throttled notice per worker process (first occurrence, then every
  *    Nth occurrence or once the re-fire interval elapses) so the migration
- *    path stays visible in long-lived workers without flooding the log;
+ *    path stays visible in long-lived workers without flooding the log (the
+ *    designed cutoff of this arm is the strict-mode section below — proposed,
+ *    not in force);
  *  - fromConfig() degrading to "no cipher" warns on the same throttle instead
  *    of falling to silent plaintext at rest.
+ *
+ * ## Strict-mode opt-in design (finding shared-057 / S-shared-039) — PROPOSED, NOT IN FORCE
+ *
+ * The pass-through arm above is permanent as shipped: anything lacking the
+ * `v1:` tag is accepted forever, so a leaked legacy column never ages out of
+ * acceptance. The cure is an ENV-GATED OPT-IN, designed here for the next
+ * release. This section ships nothing: the class behaves exactly as the
+ * posture above describes until an implementation step lands the knob, and
+ * the opt-in defaults OFF, so existing consumers see zero cascade at ship.
+ *
+ * KNOB: `PHLIX_TOKEN_CIPHER_STRICT`, read through
+ * {@see \Phlix\Shared\Support\EnvConfig::bool()} against a `false` default,
+ * which puts it under the estate bool law as written — unset/empty/junk
+ * answer false, `1|true|yes|on` answer true, and `0|false|no|off` answer
+ * false as an EXPLICIT value (M-SERVER-34: an operator's "0" is a verdict,
+ * not an absence). A `getenv` read is neither of the charter's two I/O
+ * exceptions (filesystem, network — see `AGENTS.md`), and `Support/` is
+ * where this package's env readers already live, so the knob needs no
+ * charter change; it adds no log line and no throw of its own.
+ *
+ * LAW WHEN ON: `decrypt()` of an UNTAGGED value returns NULL instead of the
+ * input bytes — the same answer this class already gives a corrupt or
+ * mis-keyed `v1:` envelope, and the same "credential invalid: flag the row
+ * for re-authorization" contract
+ * {@see TokenCipherInterface::decrypt()} documents. Strict mode invents no
+ * third outcome, it moves untagged input from the legacy arm to the refusal
+ * arm that already exists. The resident-worker law is untouched (still never
+ * a throw), the signature and return type do not change, and the interface
+ * needs no edit — so every implementer and every call site rides on exactly
+ * as written, which is what keeps the cascade at zero for a host that leaves
+ * the knob off.
+ *
+ * WHERE THE VERDICT IS TAKEN: once, at construction, into a readonly
+ * property — never per `decrypt()` call. An ambient flip between two calls
+ * of one re-encryption sweep would leave half that sweep's rows on each law,
+ * and migration is a per-row event. Shape: a third constructor parameter
+ * (`bool $strictUntagged`) whose default is the env read. That keeps the
+ * constructor the deterministic test/build seam it already is — a test
+ * passes the bool and never touches the environment — while `fromConfig()`
+ * inherits the same default and no current call site needs a new argument.
+ * A `strictUntagged(): bool` accessor lets a host stamp its boot log with
+ * the posture it actually booted under, rather than the one its env file
+ * appears to ask for.
+ *
+ * OBSERVABILITY: under strict mode an untagged row is a dropped credential,
+ * not a migration footnote, so it logs at `warning` where the tolerant arm
+ * stays `notice`, on its own channel of the existing re-fire law (finding
+ * shared-058): first occurrence, then every Nth/interval, each line carrying
+ * its cumulative count and naming the knob, so an operator reading the
+ * volume knows precisely which env var answers it.
+ *
+ * ROLLOUT, in this order and no other: (1) the knob ships OFF — byte-for-
+ * byte today's behavior; (2) the HOST re-encrypts its stored rows, reading
+ * under the tolerant law and writing back through `encrypt()`; the cipher
+ * cannot run that sweep itself because it never sees the column, only the
+ * string it is handed; (3) the host proves a quiet window — zero `legacy`-
+ * channel notices across a full re-fire interval on every worker; (4) that
+ * host sets the knob ON. From then on a leaked pre-cutoff plaintext value is
+ * refused, which is the aging-out shared-057 asks for.
+ *
+ * PILOT NOTE: pilot `phlix-server`'s Trakt OAuth token column first — one of
+ * the two estate writers that build this class through `fromConfig()` today
+ * (`TraktOAuthController`, key from `TRAKT_TOKEN_ENCRYPTION_KEY`/operator
+ * config) — with the knob ON for one release window after its sweep,
+ * measured on the `legacy` and `strict` counters; `phlix-plugin-lastfm`
+ * (`LastfmPlugin`, the other such writer) follows in the window after it.
+ * `phlix-plugin-trakt` is NOT a pilot candidate: it carries its own
+ * non-nullable seam (finding shared-030) and cannot express a null refusal
+ * until that divergence is aligned, which is that plugin's ticket and not
+ * this design's.
+ *
+ * CONTRACT: flipping the shipped DEFAULT to ON changes decode acceptance, so
+ * it is owner-gated and must carry tag disclosure (breaking-change stamp in
+ * the version marker and CHANGELOG), never a quiet patch, and only once
+ * every consumer's sweep has run. The opt-in posture is the contract this
+ * step proposes: existing consumers are unaffected at ship, and nothing here
+ * arms anything.
  *
  * @package Phlix\Shared\Security
  * @since   0.60.0
