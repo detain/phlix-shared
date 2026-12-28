@@ -243,7 +243,9 @@ final class OriginPolicy
      * normalization ("host:80" never impersonates bare "host", "evil-hub"
      * never matches "hub"). An unparseable value is refused outright; an
      * unparseable Host falls back to the raw string (matches nothing a
-     * browser sends: fail-CLOSED by construction).
+     * browser sends: fail-CLOSED by construction) — and since S-shared-001
+     * a Host carrying userinfo (which RFC 9110 forbids) is treated as
+     * unparseable, so `hub.phlix@evil.com` can no longer name `evil.com`.
      *
      * @param string|null $expectedScheme Client-facing scheme binding for
      *        the http-vs-https leg ('http'/'https', case-insensitive; any
@@ -382,11 +384,20 @@ final class OriginPolicy
     /**
      * Lowercased hostname of a Host header value, :port stripped and bracketed
      * IPv6 literals unwrapped (parse_url keeps the brackets on both forms).
+     * A userinfo-bearing Host (S-shared-001: RFC 9110 forbids user/pass in
+     * Host, and parse_url would split `hub.phlix@evil.com` into user
+     * `hub.phlix` + host `evil.com`, letting the embedded host impersonate
+     * the request target) yields the empty string — it matches nothing on
+     * either axis, the same fail-CLOSED shape as an unparseable value.
      */
     private static function hostOf(string $hostHeader): string
     {
         $parts = parse_url('//' . $hostHeader);
-        $host = strtolower(is_array($parts) ? ($parts['host'] ?? '') : '');
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+            return '';
+        }
+
+        $host = strtolower($parts['host'] ?? '');
 
         return str_starts_with($host, '[') && str_ends_with($host, ']')
             ? substr($host, 1, -1)
@@ -396,12 +407,17 @@ final class OriginPolicy
     /**
      * Parse a Host header into host/port for the state-changing law.
      *
+     * A userinfo-bearing Host (S-shared-001) is treated exactly like an
+     * unparseable one: the raw string becomes the host, and since a parsed
+     * origin host can never contain '@', the raw `hub.phlix@evil.com`
+     * matches nothing a browser sends — fail-CLOSED by construction.
+     *
      * @return array{host: string, port: int|null}
      */
     private static function stateChangingHostParts(string $hostHeader): array
     {
         $parts = parse_url('http://' . $hostHeader);
-        if (!is_array($parts)) {
+        if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
             return ['host' => $hostHeader, 'port' => null];
         }
 

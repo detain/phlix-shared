@@ -92,6 +92,12 @@ final class OriginPolicyTest extends TestCase
             'bare v6 unbracketed matches nothing' => ['::1', false],
             'suffix attack' => ['localhost.evil.com', false],
             'prefix attack' => ['evil-localhost', false],
+            // S-shared-001: a Host carrying userinfo (RFC 9110 forbids it)
+            // is refused outright — hostOf() yields '' rather than letting
+            // the post-@ host impersonate the request target.
+            'userinfo host refused (S-shared-001)' => ['hub.phlix@evil.com', false],
+            'admin@localhost userinfo refused (S-shared-001)' => ['admin@localhost', false],
+            'empty userinfo @localhost refused (S-shared-001)' => ['@localhost', false],
             'foreign host' => ['example.com', false],
             'empty' => ['', false],
             'missing' => [null, false],
@@ -134,6 +140,10 @@ final class OriginPolicyTest extends TestCase
             // Origin userinfo is invisible to the host limb (parse_url
             // extracts host only) — both parents' behavior, pinned.
             'userinfo origin matches host' => ['https://user:pass@example.com', 'example.com', true],
+            // S-shared-001 flips the HOST side only: userinfo in the Host
+            // header is refused (the Origin axis above pins Origin userinfo,
+            // which parse_url keeps invisible to the host limb — unchanged).
+            'userinfo host refused (S-shared-001)' => ['https://evil.com', 'hub.phlix@evil.com', false],
             'path suffix on origin ignored' => ['https://example.com/path', 'example.com', true],
         ];
     }
@@ -326,6 +336,91 @@ final class OriginPolicyTest extends TestCase
         );
         self::assertFalse(OriginPolicy::stateChangingRequestOriginAllowed('ftp://hub.example', null, 'hub.example', null));
         self::assertFalse(OriginPolicy::stateChangingRequestOriginAllowed('ftp://hub.example', null, 'hub.example', null, null));
+    }
+
+    /**
+     * S-shared-001 probe: a Host header carrying userinfo must never map to
+     * its post-@ host. Pre-fix, `hub.phlix@evil.com` parsed to host
+     * `evil.com`, so an attacker-supplied Host could launder `https://evil.com`
+     * into a same-site verdict on the strict arm (the localhostHost and
+     * same-site provider rows above pin the lenient-axis twins).
+     */
+    public function test_stateChangingRequestOriginAllowed_refusesUserinfoHost(): void
+    {
+        // The seat's vector: the userinfo Host no longer names evil.com.
+        self::assertFalse(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                'https://evil.com',
+                null,
+                'hub.phlix@evil.com',
+                null
+            )
+        );
+        // The Referer leg is guarded by the same Host: refused too.
+        self::assertFalse(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                null,
+                'https://evil.com/x',
+                'hub.phlix@evil.com',
+                null
+            )
+        );
+        // The mirror attack — an Origin naming the whole raw string — still
+        // matches nothing: a parsed origin host never carries '@'.
+        self::assertFalse(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                'https://hub.phlix@evil.com',
+                null,
+                'hub.phlix@evil.com',
+                null
+            )
+        );
+        // The user:pass form, port and all, is refused the same way.
+        self::assertFalse(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                'https://evil.com',
+                null,
+                'user:pass@evil.com:8080',
+                null
+            )
+        );
+        // Control: a clean Host still accepts the matching origin.
+        self::assertTrue(OriginPolicy::stateChangingRequestOriginAllowed('https://evil.com', null, 'evil.com', null));
+    }
+
+    /**
+     * shared-059 pin: the present-but-empty Origin skip arm. Only the
+     * literal 'null' Origin is refused outright; `''` (header present but
+     * empty) skips the Origin arm entirely — the ratified quirk both
+     * parents ship. Pinned as a dedicated test so a future edit cannot
+     * silently fold the empty string into the refusal set.
+     */
+    public function test_presentButEmptyOriginSkipsTheOriginArm(): void
+    {
+        // Empty Origin, no Referer: the Origin arm is skipped and the
+        // accept tail is reached.
+        self::assertTrue(OriginPolicy::stateChangingRequestOriginAllowed('', null, 'hub.example', null));
+        // Empty Origin + matching Referer: the Referer leg still guards.
+        self::assertTrue(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                '',
+                'https://hub.example/x',
+                'hub.example',
+                null
+            )
+        );
+        // Empty Origin + foreign Referer: refused by the Referer leg.
+        self::assertFalse(
+            OriginPolicy::stateChangingRequestOriginAllowed(
+                '',
+                'https://other.example/x',
+                'hub.example',
+                null
+            )
+        );
+        // Contrast: the literal 'null' opaque-origin marker is refused
+        // outright (M-SERVER-76) — the skip belongs to '' alone.
+        self::assertFalse(OriginPolicy::stateChangingRequestOriginAllowed('null', null, 'hub.example', null));
     }
 
     public function test_theTwoAxesAreDeliberatelyNotCollapsible(): void
