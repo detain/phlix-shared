@@ -171,6 +171,37 @@ final class Ed25519PemTest extends TestCase
         $this->assertNull(Ed25519Pem::extractSeedFromPkcs8($truncated));
     }
 
+    /**
+     * shared-078: the PKCS#8 reject arms of parsePkcs8Pem(), driven through
+     * the public parsePem() entry (the method is private by design). Every
+     * body below sits behind a valid `PRIVATE KEY` label pair, so the
+     * refusal comes from the DER-leg guards, not the label match:
+     * empty body after whitespace collapse, strict-base64-invalid body,
+     * a well-formed base64 decode under the 48-byte minimum, and a
+     * 62-byte blob that carries no Ed25519 OID. All four must answer null
+     * — the posture is "not a PKCS#8 Ed25519 key", never a throw and
+     * never a partial key.
+     */
+    public function test_parsePem_rejects_malformed_pkcs8_bodies(): void
+    {
+        $wrap = static fn (string $body): string =>
+            "-----BEGIN PRIVATE KEY-----\n" . $body . "\n-----END PRIVATE KEY-----\n";
+
+        // Empty body (whitespace-only between the markers).
+        $this->assertNull(Ed25519Pem::parsePem($wrap('   ')));
+
+        // Strict base64 decode refuses (the `!` alphabet is not base64).
+        $this->assertNull(Ed25519Pem::parsePem($wrap('!!!not-base64!!!')));
+
+        // Valid base64, but the DER is under the 48-byte structural floor.
+        $this->assertNull(Ed25519Pem::parsePem($wrap(base64_encode(str_repeat('A', 10)))));
+
+        // 62 bytes of well-formed base64 DER with no Ed25519 OID (an RSA
+        // AlgorithmIdentifier shape) — the seed extractor refuses it.
+        $rsaLike = hex2bin('30820122020100300d06092a864886f70d0101010500') . str_repeat("\x00", 40);
+        $this->assertNull(Ed25519Pem::parsePem($wrap(chunk_split(base64_encode($rsaLike), 64, "\n"))));
+    }
+
     public function test_fingerprint_server_shape_literal_is_frozen(): void
     {
         // E-1: emitted kid bytes of neither repo may change in this wave.

@@ -4,7 +4,7 @@
  * phpcs-tests.xml Self-Pin Test.
  *
  * shared-079 / DX-008: the `tests/` ruleset carries its own measurement in
- * its `<description>` prose — the totals line "A TOTAL OF 0 ERRORS AND 265
+ * its `<description>` prose — the totals line "A TOTAL OF 0 ERRORS AND 267
  * WARNINGS WERE FOUND IN 19 FILES", the per-file attribution quoted with it,
  * and the number of sniff exclusions the file grants. The DRIFT RITUAL at the
  * end of that prose has always said every step that adds test lines rotates

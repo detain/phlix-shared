@@ -137,6 +137,9 @@ final class OriginPolicyTest extends TestCase
             'empty host' => ['https://example.com', '', false],
             'unparseable origin' => ['ht tp://x', 'example.com', false],
             'schemeless origin' => ['//example.com', 'example.com', false],
+            // shared-078: scheme parses, but the origin carries NO host
+            // (scheme + path only) — refused by the empty-host arm.
+            'hostless http origin (path-only) refused' => ['http:/foo', 'example.com', false],
             // Origin userinfo is invisible to the host limb (parse_url
             // extracts host only) — both parents' behavior, pinned.
             'userinfo origin matches host' => ['https://user:pass@example.com', 'example.com', true],
@@ -240,6 +243,9 @@ final class OriginPolicyTest extends TestCase
             'origin without host → refuse' => ['https://hub.example', null, null, null, false],
             'schemeless origin host parses pathless → refuse' => ['hub.example', null, 'hub.example', null, false],
             'unparseable origin → refuse' => ['ht tp://x', null, 'hub.example', null, false],
+            // shared-078: the malformed-Referer refusal — parse_url itself
+            // fails (bad port), so the arm rejects before any host law.
+            'unparseable referer → refused outright' => [null, 'https://hub.example:notaport/x', 'hub.example', null, false],
             'origin that parses hostless → refuse' => ['http://:80', null, 'hub.example', null, false],
             'suffix attack origin → refuse' => ['https://hub.example.evil', null, 'hub.example', null, false],
             'prefix attack origin → refuse' => ['https://evil-hub.example', null, 'hub.example', null, false],
@@ -386,6 +392,45 @@ final class OriginPolicyTest extends TestCase
         );
         // Control: a clean Host still accepts the matching origin.
         self::assertTrue(OriginPolicy::stateChangingRequestOriginAllowed('https://evil.com', null, 'evil.com', null));
+    }
+
+    /**
+     * shared-078 arm batch: the two OriginPolicy refusal arms the corpus
+     * never executed (pin the vectors, not just the provider rows).
+     *
+     * (a) originIsSameSite()'s empty-host arm (`:175`): an origin that
+     * parses to an array with a legal http(s) scheme but names NO host
+     * (`http:/foo` — scheme + path only) is refused before any host
+     * comparison; note the mirror vector — even when the raw path
+     * literally equals the request host, the empty-host guard fires.
+     * (b) stateChangingRequestOriginAllowed()'s unparseable-Referer arm
+     * (`:297`): every Referer pinned until now survived parse_url(); a
+     * malformed one must be refused outright, and a healthy Origin must
+     * not launder it (the Referer arm runs first).
+     */
+    public function test_refusalArms_emptyHostOrigin_and_unparseableReferer(): void
+    {
+        // (a) hostless-but-parseable http(s) origins die at the empty-host guard.
+        self::assertFalse(OriginPolicy::originIsSameSite('http:/foo', 'example.com'));
+        self::assertFalse(OriginPolicy::originIsSameSite('https:/only-path', 'only-path'));
+        self::assertFalse(OriginPolicy::originIsSameSite('http:x', 'x'));
+
+        // (b) unparseable Referer refused outright — belt clean, no Origin.
+        self::assertFalse(OriginPolicy::stateChangingRequestOriginAllowed(
+            null,
+            'https://hub.example:notaport/x',
+            'hub.example',
+            null
+        ));
+        // A matching Origin does not slip a broken Referer past its arm.
+        self::assertFalse(OriginPolicy::stateChangingRequestOriginAllowed(
+            'https://hub.example',
+            'https://hub.example:notaport/x',
+            'hub.example',
+            null
+        ));
+        // Contrast: the same Origin without the broken Referer accepts.
+        self::assertTrue(OriginPolicy::stateChangingRequestOriginAllowed('https://hub.example', null, 'hub.example', null));
     }
 
     /**

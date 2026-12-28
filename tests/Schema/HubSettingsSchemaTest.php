@@ -16,6 +16,7 @@ use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use RuntimeException;
 
 final class HubSettingsSchemaTest extends TestCase
@@ -710,6 +711,99 @@ final class HubSettingsSchemaTest extends TestCase
             }
             self::assertTrue($tripped, sprintf('Drift case "%s" must fail the guard.', $case));
         }
+    }
+
+    /**
+     * shared-078: the live-guard skip pin. The ALLOWED_KEYS drift guard above
+     * only runs against a reachable phlix-hub checkout — an explicit
+     * `PHLIX_HUB_REPO` pointer, else the estate's sibling layout — and CI
+     * ships neither, so there the guard SKIPS and a green run never proves
+     * the comparison executed. That posture is deliberate (standalone
+     * testability, stated in {@see self::hubSettingsRepositoryPath()}), but
+     * it must stay a decision, not an accident. This test pins all three
+     * legs: (a) the guard's markTestSkipped arm exists and is driven by the
+     * resolver's null answer; (b) the resolver is genuinely
+     * `PHLIX_HUB_REPO`-gated and a broken pointer FAILS loudly (a wired-up
+     * guard can never rot into a silent skip); (c) the shipped CI workflow
+     * sets no pointer and checks out only this package, so the skip really
+     * is the CI shape — grepping the workflow is the only honest way to
+     * prove "CI skips it" from inside this package.
+     */
+    public function test_live_guard_is_env_pointed_and_ci_skips_it(): void
+    {
+        // (a) The guard's skip arm, read off its own source (reflection
+        // brackets the declaration, excluding the docblock — the wiring-
+        // census idiom Ed25519PemTest uses for the sodium seam).
+        $guard = self::methodBody('test_properties_match_hub_allow_list_when_hub_checkout_available');
+        self::assertStringContainsString('$this->hubSettingsRepositoryPath()', $guard);
+        self::assertStringContainsString('if ($path === null)', $guard);
+        self::assertStringContainsString('$this->markTestSkipped(', $guard);
+        self::assertStringContainsString('ALLOWED_KEYS drift guard', $guard);
+
+        // (b) The resolver arms: the env pointer is consulted, a set-but-
+        // broken pointer fails loudly, and the skip itself lives in the
+        // guard — never in the resolver.
+        $resolver = self::methodBody('hubSettingsRepositoryPath');
+        self::assertStringContainsString("getenv('PHLIX_HUB_REPO')", $resolver);
+        self::assertStringContainsString('$this->fail(', $resolver);
+        self::assertStringNotContainsString('markTestSkipped', $resolver);
+
+        // (c) CI truth: the workflow never names the pointer, so on the
+        // runner getenv answers false and the sibling probe (a lone
+        // actions/checkout of THIS repo) finds no hub — the resolver
+        // returns null and the guard takes its documented skip.
+        $ciFile = dirname(__DIR__, 2) . '/.github/workflows/ci.yml';
+        self::assertFileExists($ciFile);
+        $ci = (string) file_get_contents($ciFile);
+        self::assertStringNotContainsString('PHLIX_HUB_REPO', $ci);
+
+        // (d) Executable gate leg: with the pointer set at a checkout that
+        // lacks the target file, the resolver must throw the fail-loud —
+        // proving the env arm is live, not decorative. The pointer is
+        // restored whichever way the leg lands.
+        $prior = getenv('PHLIX_HUB_REPO');
+        putenv('PHLIX_HUB_REPO=' . dirname(__DIR__, 2));
+
+        try {
+            $resolverMethod = new ReflectionMethod(self::class, 'hubSettingsRepositoryPath');
+
+            $threw = false;
+            try {
+                $resolverMethod->invoke($this);
+            } catch (AssertionFailedError) {
+                $threw = true;
+            }
+            self::assertTrue(
+                $threw,
+                'A set-but-broken PHLIX_HUB_REPO must fail the guard loudly, never skip it.'
+            );
+        } finally {
+            putenv($prior === false ? 'PHLIX_HUB_REPO' : 'PHLIX_HUB_REPO=' . $prior);
+        }
+    }
+
+    /**
+     * Source slice of one method of this class: declaration line through its
+     * closing brace (the reflection bracket excludes the docblock), so the
+     * wiring census greps bodies, not prose.
+     */
+    private static function methodBody(string $method): string
+    {
+        $reflection = new ReflectionMethod(self::class, $method);
+
+        $file = $reflection->getFileName();
+        $start = $reflection->getStartLine();
+        $end = $reflection->getEndLine();
+        if (!is_string($file) || !is_int($start) || !is_int($end)) {
+            self::fail('No source line range for ' . $method . '()');
+        }
+
+        $lines = file($file);
+        if (!is_array($lines)) {
+            self::fail('Cannot read ' . $file);
+        }
+
+        return implode('', array_slice($lines, $start - 1, $end - $start + 1));
     }
 
     /**

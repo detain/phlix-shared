@@ -508,6 +508,48 @@ class AbstractArrClientTest extends TestCase
     }
 
     /**
+     * shared-078: the empty-body success arm of request(). A 2xx whose body
+     * is zero-length is the *arr "no content" shape — it must decode
+     * straight to the empty array. Without this arm the empty string rides
+     * into json_decode(''), which answers null and trips the invalid-JSON
+     * throw: a successful DELETE would look like a broken vendor.
+     */
+    public function testEmptyBodyOnSuccessDecodesAsEmptyArray(): void
+    {
+        $client = $this->respondingClient(200, '');
+
+        $this->assertSame([], $client->fetch('/api/v3/movie/1'));
+    }
+
+    /**
+     * shared-078: the json_encode-false leg of encodeBody(), reached through
+     * a public PUT wrapper with a payload carrying invalid UTF-8 (the
+     * encoder refuses it, answering false). The client must raise the named
+     * RuntimeException at the encode seam — never hand the transport a
+     * half-built request.
+     */
+    public function testUnencodableRequestBodyThrows(): void
+    {
+        $client = new class (
+            'http://0.0.0.0:1',
+            'configured-key-9e1c',
+            null,
+            30,
+            new FakeArrTransport()
+        ) extends RadarrClient {
+            protected function vendorName(): string
+            {
+                return 'Test';
+            }
+        };
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('json_encode failed for Test request body');
+
+        $client->updateCustomFormat(1, ['name' => "\xB1\x31"]);
+    }
+
+    /**
      * Builds a 'Test' client on the unroutable base whose injected fake answers
      * with the given status, exposing the protected GET so a test can drive
      * request() with an arbitrary caller-supplied $path (the redaction pins

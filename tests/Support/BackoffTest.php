@@ -66,6 +66,22 @@ final class BackoffTest extends TestCase
         self::assertSame(60, Backoff::stepped(1024, 5, 60));
     }
 
+    public function test_stepped_clamps_a_float_power_below_the_attempt_guard(): void
+    {
+        // shared-078: the is_int($power) clamp arm, reached through a
+        // legitimate attempt index. 19 is far under the attempt > 62
+        // short-circuit, but 10**19 widens to float (1.0e19) past
+        // PHP_INT_MAX — the float-power guard answers the cap instead of
+        // multiplying a float power.
+        self::assertSame(60, Backoff::stepped(19, 5, 60, 10));
+        self::assertSame(1000, Backoff::stepped(19, 5, 1000, 10));
+        // Contrast legs keep the two arms distinguishable: the int-power
+        // neighbour (10**18 still fits the integer range) lands on the cap
+        // through min(), and the > 62 short-circuit stays its own arm.
+        self::assertSame(60, Backoff::stepped(18, 5, 60, 10));
+        self::assertSame(60, Backoff::stepped(63, 5, 60, 10));
+    }
+
     public function test_jitter_edges_are_the_declared_spread(): void
     {
         // Server math: exponential * (1 + ratio * ((rand/max)*2 - 1)).
