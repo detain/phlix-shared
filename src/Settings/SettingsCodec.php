@@ -40,7 +40,12 @@ use JsonException;
  * scattered `max($lo, min($hi, $x))` bound sites (charter D-05).
  *
  * Vocabulary (S-shared-19 strict-arm law): `$valueType` is the settings
- * schema family — exactly `string|int|bool|float|json`. An unknown type
+ * schema family — exactly `string|int|bool|float|json`. Since S-shared-052
+ * (shared-092) these five names ship as the public `TYPE_*` constants with
+ * `TYPES` as the ordered list — the consumer naming seam for host
+ * diagnostics, so no site re-derives the literals; the private
+ * `VALUE_TYPES` gate IS that list, one vocabulary, no drift surface. An
+ * unknown type
  * RAISES `InvalidArgumentException` in BOTH directions: the twins' silent
  * default-arm fall-through is ended by design, because a type this codec
  * does not implement is either programmer error or a corrupt/tampered
@@ -82,10 +87,48 @@ use JsonException;
 final class SettingsCodec
 {
     /**
+     * Public type-vocabulary seam (S-shared-052, shared-092): the five
+     * settings value types the codec implements, each named so host
+     * diagnostics, admin surfaces and schema readers can NAME a type
+     * through this class instead of re-deriving string literals. Additive
+     * contract surface only — the gate below still accepts exactly this
+     * set and no arm's bytes changed.
+     */
+    public const string TYPE_STRING = 'string';
+
+    /** The `int` settings type (see {@see self::TYPE_STRING}). */
+    public const string TYPE_INT = 'int';
+
+    /** The `bool` settings type (see {@see self::TYPE_STRING}). */
+    public const string TYPE_BOOL = 'bool';
+
+    /** The `float` settings type (see {@see self::TYPE_STRING}). */
+    public const string TYPE_FLOAT = 'float';
+
+    /** The `json` settings type (see {@see self::TYPE_STRING}). */
+    public const string TYPE_JSON = 'json';
+
+    /**
+     * The full vocabulary as an ordered list — the gate's accept-set, now
+     * public. Order is the documented arms order (string, int, bool,
+     * float, json) and is pinned by the test suite; consumers reading the
+     * seam get the same list `assertValueType()` validates against.
+     */
+    public const array TYPES = [
+        self::TYPE_STRING,
+        self::TYPE_INT,
+        self::TYPE_BOOL,
+        self::TYPE_FLOAT,
+        self::TYPE_JSON,
+    ];
+
+    /**
      * The exact `$valueType` vocabulary implemented by the arms — the sole
      * gate's accept-set; drift-pinned against the arms by the test suite.
+     * This IS the public {@see self::TYPES} seam: one list, no second
+     * vocabulary that could drift away from what hosts can name.
      */
-    private const array VALUE_TYPES = ['string', 'int', 'bool', 'float', 'json'];
+    private const array VALUE_TYPES = self::TYPES;
 
     /**
      * Recursion ceiling for the strict `json` decode arm: PHP's own default

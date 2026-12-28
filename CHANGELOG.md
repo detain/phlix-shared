@@ -230,6 +230,17 @@ over-cap arm are new text. The unbounded call form is untouched, so
 `Auth\JwtClaims` (whose `iat`/`exp` are host-minted, not peer-fed) keeps
 its exact accept set.
 
+Added: **contract (additive)** — `Settings\SettingsCodec` exposes its type
+vocabulary as a public seam (shared-092 / S-shared-052): the five settings
+value types are nameable as `TYPE_STRING`, `TYPE_INT`, `TYPE_BOOL`,
+`TYPE_FLOAT` and `TYPE_JSON`, and the ordered full list ships as `TYPES`.
+Previously the vocabulary lived only in the private `VALUE_TYPES` gate list,
+so host diagnostics and admin surfaces that needed to name a type had to
+re-derive the string literals. Purely additive: the gate accepts exactly the
+same five arms, every encode/decode byte is unchanged, and the private list
+IS the public one (`VALUE_TYPES = self::TYPES`), pinned against drift by
+`SettingsCodecTest`.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

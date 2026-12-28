@@ -360,6 +360,65 @@ final class SettingsCodecTest extends TestCase
     }
 
     /**
+     * S-shared-052 (shared-092): the vocabulary is a PUBLIC seam — each arm
+     * is nameable through the class and the ordered list ships too, so host
+     * diagnostics never re-derive string literals. The private gate list IS
+     * the public list (one value, pinned here), never a second vocabulary
+     * that could drift from what consumers are allowed to name.
+     */
+    public function testTheTypeVocabularyIsPubliclyNameable(): void
+    {
+        self::assertSame('string', SettingsCodec::TYPE_STRING);
+        self::assertSame('int', SettingsCodec::TYPE_INT);
+        self::assertSame('bool', SettingsCodec::TYPE_BOOL);
+        self::assertSame('float', SettingsCodec::TYPE_FLOAT);
+        self::assertSame('json', SettingsCodec::TYPE_JSON);
+
+        self::assertSame(
+            ['string', 'int', 'bool', 'float', 'json'],
+            SettingsCodec::TYPES,
+        );
+
+        $gate = (new ReflectionClass(SettingsCodec::class))->getConstant('VALUE_TYPES');
+
+        self::assertSame(SettingsCodec::TYPES, $gate);
+    }
+
+    /**
+     * The public constants drive the same arms as the literals they name:
+     * zero behavior change — the seam renames nothing and reroutes nothing.
+     */
+    public function testPublicConstantsReachTheSameArmsAsTheirLiterals(): void
+    {
+        self::assertSame('7', SettingsCodec::encode(7, SettingsCodec::TYPE_INT));
+        self::assertSame('2.5', SettingsCodec::encode(2.5, SettingsCodec::TYPE_FLOAT));
+        self::assertSame('1', SettingsCodec::encode(true, SettingsCodec::TYPE_BOOL));
+        self::assertSame('{"a":1}', SettingsCodec::encode(['a' => 1], SettingsCodec::TYPE_JSON));
+        self::assertSame('plain', SettingsCodec::encode('plain', SettingsCodec::TYPE_STRING));
+
+        self::assertSame(7, SettingsCodec::decode('7', SettingsCodec::TYPE_INT));
+        self::assertSame(2.5, SettingsCodec::decode('2.5', SettingsCodec::TYPE_FLOAT));
+        self::assertTrue(SettingsCodec::decode('1', SettingsCodec::TYPE_BOOL));
+        self::assertSame(['a' => 1], SettingsCodec::decode('{"a":1}', SettingsCodec::TYPE_JSON));
+        self::assertSame('plain', SettingsCodec::decode('plain', SettingsCodec::TYPE_STRING));
+    }
+
+    /**
+     * The refusal text names the vocabulary through the same public order
+     * the seam exposes: the gate's message is `implode('|', TYPES)`.
+     */
+    public function testRejectionMessageMatchesThePublicVocabulary(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'Unknown settings valueType "nope"; the codec vocabulary is exactly '
+            . implode('|', SettingsCodec::TYPES) . '.',
+        );
+
+        SettingsCodec::encode('x', 'nope');
+    }
+
+    /**
      * @return array<string, array{mixed, string, string}> [value, encoded, valueType]
      */
     public static function everyArmInBothDirections(): array
