@@ -24,10 +24,14 @@ use InvalidArgumentException;
  * quad such as `1.2.3.999` cannot pass as a name), an IPv4 dotted quad, or
  * an IPv6 literal. Non-ASCII names must arrive punycoded (`xn--…`).
  *
- * A hostname candidate is either a bare host — optionally `:port`, IPv6
- * bracketed when a port follows — or an absolute `http`/`https` URL whose
- * authority is such a host. The URL form is the estate's live wire: the
- * server advertises `scheme://host:port` (HubClient::getHostnameCandidates,
+ * A hostname candidate is either a bare host — optionally `:port`, with
+ * IPv6 literals required to arrive bracketed (the shared-055 bracket rule:
+ * an unbracketed colon-bearing value such as `::1` turns into the
+ * ambiguous authority `::1:8097` the moment a port-appending consumer
+ * touches it, so bare v6 candidates are refused, not flagged) — or an
+ * absolute `http`/`https` URL whose authority is such a host. The URL form
+ * is the estate's live wire: the server advertises `scheme://host:port`
+ * (HubClient::getHostnameCandidates,
  * PortForwardService). Userinfo, query and fragment are refused in every
  * URL (credential smuggling / `host@evil` confusion is not advertise
  * material); a path is allowed (reverse-proxy base paths). Ports are
@@ -134,6 +138,11 @@ final class HostGrammar
 
     /**
      * Whether `$candidate` is a bare host[:port] or an absolute http(s) URL.
+     *
+     * Bracket rule (shared-055): a colon-bearing value is accepted only in
+     * the bracketed `[v6]` / `[v6]:port` form; a bare IPv6 candidate such
+     * as `::1` is refused. IPv4 dotted quads carry no colon and stay
+     * bare-legal.
      */
     public static function isValidCandidate(string $candidate): bool
     {
@@ -143,7 +152,9 @@ final class HostGrammar
         if (str_contains($candidate, '://')) {
             return self::isValidHttpUrl($candidate);
         }
-        if (filter_var($candidate, FILTER_VALIDATE_IP) !== false) {
+        // FILTER_FLAG_IPV4 is load-bearing: FILTER_VALIDATE_IP without a
+        // family flag also waves through bare unbracketed IPv6 (shared-055).
+        if (filter_var($candidate, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
             return true;
         }
         if (preg_match('/^\[([^\]]+)\](?::(\d{1,5}))?$/D', $candidate, $m) === 1) {
@@ -198,7 +209,8 @@ final class HostGrammar
 
     /**
      * Whether `$host` is an IPv4 dotted quad or an RFC 1123 hostname
-     * (IPv6 literals are handled by the callers, bracketed or bare).
+     * (IPv6 literals are refused here; callers accept them only in the
+     * bracketed form — see {@see self::isValidCandidate()}).
      */
     public static function isValidHost(string $host): bool
     {

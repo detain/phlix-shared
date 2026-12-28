@@ -257,8 +257,10 @@ final class HeartbeatDtoTest extends TestCase
             'digit-leading label' => ['1password.example.com'],
             'punycode label' => ['xn--bcher-kva.example'],
             'max-length label' => [str_repeat('a', 63) . '.example'],
-            'bare ipv6' => ['fe80::1'],
-            'bare ipv6 loopback' => ['::1'],
+            // Bare unbracketed IPv6 moved to the invalid table: the
+            // shared-055 bracket rule requires `[v6]` for a colon-bearing
+            // candidate. See HostGrammarBehaviorTest for the grammar-level
+            // pins of that rule.
             'bracketed ipv6' => ['[::1]'],
             'bracketed ipv6 with port' => ['[2001:db8::1]:8096'],
             'http url ipv4 port' => ['http://192.168.1.10:8096'],
@@ -307,6 +309,9 @@ final class HeartbeatDtoTest extends TestCase
             'port out of range' => ['nas.lan:99999'],
             'non-numeric port' => ['nas.lan:http'],
             'pseudo scheme' => ['javascript:alert(1)'],
+            'bare ipv6' => ['fe80::1'],
+            'bare ipv6 loopback' => ['::1'],
+            'bare ipv6 with port' => ['::1:8097'],
             'bad bracket literal' => ['[not-ipv6]'],
             'unterminated bracket' => ['[::1'],
             'host with path, no scheme' => ['nas.lan/phlix'],
