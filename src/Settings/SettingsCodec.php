@@ -60,6 +60,22 @@ use JsonException;
  * catch (or accepted loud-fail) is the consumer repo's own step, never a
  * codec concession.
  *
+ * Encode strictness (S-shared-008): the int and float arms no longer coerce.
+ * A non-numeric scalar on an int/float key RAISES — the old arms collapsed
+ * 'abc'/''/null/true to '0' with no signal (shared-010) — and INF/NAN are
+ * refused by an is_finite guard (shared-011: is_numeric admits both, so the
+ * old round-trip stored the literal text 'INF' for INF and answered 0.0 back
+ * on decode). The same step gave clampValue() its misuse guards (shared-062):
+ * an inverted bound pair and a non-finite candidate now RAISE instead of
+ * laundering. CONSUMER IMPACT (contract NOTE, hub/server roll): admin and
+ * settings write paths in both consumers start REFUSING values they
+ * previously coerced — a PUT or form post that used to store 0 for junk now
+ * throws InvalidArgumentException inside set(), and callers passing INF/NAN
+ * floats or mis-ordered resolver constants must catch it into their error
+ * envelope. Valid numeric traffic is byte-identical: the strictness only
+ * converts silent classes into throws, never re-tunes what legal values
+ * encode to or decode from.
+ *
  * @package Phlix\Shared\Settings
  * @since 0.57.0
  */
@@ -97,7 +113,10 @@ final class SettingsCodec
      * @throws JsonException          When the value cannot be JSON-encoded (never
      *                                 persists an empty string for an unencodable value).
      * @throws InvalidArgumentException When $valueType is outside the arms
-     *                                 (S-shared-19: fail loud, never fall through).
+     *                                 (S-shared-19: fail loud, never fall through),
+     *                                 or when an int/float key receives a
+     *                                 non-numeric or non-finite value
+     *                                 (S-shared-008: no more silent 0).
      */
     public static function encode(mixed $value, string $valueType): string
     {
@@ -105,8 +124,8 @@ final class SettingsCodec
 
         return match ($valueType) {
             'bool'  => ($value ? '1' : '0'),
-            'int'   => (string) (int) (is_numeric($value) ? $value : 0),
-            'float' => (string) (float) (is_numeric($value) ? $value : 0),
+            'int'   => (string) self::assertNumericScalar($value, $valueType),
+            'float' => (string) self::assertNumericScalar($value, $valueType),
             'json'  => json_encode($value, JSON_THROW_ON_ERROR),
             // The 'string' arm is the twins' old default body verbatim:
             // scalars cast, null (not scalar) JSON-encodes to 'null'.
@@ -174,9 +193,13 @@ final class SettingsCodec
      *
      * The one-liner both repos repeat across their bound-check sites, on the
      * int|float domain (charter D-05: this is the shared shape; per-site
-     * bounds VALUES remain each knob's own policy). No min>max guard is
-     * invented: every original site trusted its own constants, and a
-     * mis-ordered bound pair is a code bug the clamp should not launder.
+     * bounds VALUES remain each knob's own policy). The S-shared-008 guards
+     * replaced the old "no guard is invented" posture: a mis-ordered bound
+     * pair used to pass silently — min>max answers $min for every input in
+     * the gap, laundering the code bug the clamp was meant to bound — and a
+     * NAN candidate rode max(min(...)) through to the caller. Both are
+     * programmer misuse and now RAISE; bounds stay (int) because every
+     * original site passed int constants.
      *
      * @param int|float $value Candidate value.
      * @param int       $min   Inclusive lower bound.
@@ -184,9 +207,27 @@ final class SettingsCodec
      *
      * @return int|float The bounded value: the input verbatim when in range,
      *                   otherwise one of the (int) bounds.
+     *
+     * @throws InvalidArgumentException When $value is not finite (NAN/INF)
+     *                                 or $min > $max (S-shared-008).
      */
     public static function clampValue(int|float $value, int $min, int $max): int|float
     {
+        if (!is_finite($value)) {
+            throw new InvalidArgumentException(sprintf(
+                'clampValue() requires a finite candidate; got %s.',
+                self::describeNumeric($value),
+            ));
+        }
+
+        if ($min > $max) {
+            throw new InvalidArgumentException(sprintf(
+                'clampValue() bounds are inverted: min %d is greater than max %d.',
+                $min,
+                $max,
+            ));
+        }
+
         return max($min, min($max, $value));
     }
 
@@ -206,5 +247,72 @@ final class SettingsCodec
             $valueType,
             implode('|', self::VALUE_TYPES),
         ));
+    }
+
+    /**
+     * Strict numeric gate for the int/float encode arms (S-shared-008).
+     *
+     * Accepts exactly int, float and numeric strings — the old arms answered
+     * 0 for everything else (bool, null, '', 'abc'), storing a number the
+     * writer never sent. Non-finite values are refused here too: is_numeric
+     * admits INF/NAN, and the old round-trip corrupted them into 0 (or into
+     * the literal text 'INF') with no signal. Finiteness is judged on the
+     * float reading of the value, so an overflowing numeric string ('1e400')
+     * is refused as well instead of laundering through the (int) cast. The
+     * cast per arm matches the old arms byte-for-byte on every accepted
+     * value.
+     *
+     * @param mixed  $value     Candidate encode input.
+     * @param string $valueType 'int' or 'float' (the calling arm).
+     *
+     * @return int|float The arm-cast value.
+     *
+     * @throws InvalidArgumentException When $value is not an int, float or
+     *                                 numeric string, or is non-finite.
+     */
+    private static function assertNumericScalar(mixed $value, string $valueType): int|float
+    {
+        $ok = is_int($value) || is_float($value) || (is_string($value) && is_numeric($value));
+
+        if (!$ok) {
+            throw new InvalidArgumentException(sprintf(
+                'Settings valueType "%s" requires a numeric value; got %s — the codec no longer coerces to 0.',
+                $valueType,
+                get_debug_type($value),
+            ));
+        }
+
+        /** @var int|float|string $value — narrowed by the refusal above. */
+        $asFloat = (float) $value;
+
+        if (!is_finite($asFloat)) {
+            throw new InvalidArgumentException(sprintf(
+                'Settings valueType "%s" requires a finite numeric value; got %s — '
+                . 'a non-finite float must never persist as 0.',
+                $valueType,
+                self::describeNumeric($asFloat),
+            ));
+        }
+
+        return $valueType === 'int' ? (int) $value : $asFloat;
+    }
+
+    /**
+     * Exception-message rendering of a numeric value: NAN/INF under their
+     * names, everything else through its native string form.
+     *
+     * @param int|float $value The numeric to name.
+     */
+    private static function describeNumeric(int|float $value): string
+    {
+        if (is_nan($value)) {
+            return 'NAN';
+        }
+
+        if (is_infinite($value)) {
+            return $value > 0 ? 'INF' : '-INF';
+        }
+
+        return (string) $value;
     }
 }

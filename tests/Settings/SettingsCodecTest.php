@@ -53,10 +53,8 @@ final class SettingsCodecTest extends TestCase
             'numeric string' => ['7', '7'],
             'float-looking string truncates (is_numeric then (int))' => ['7.9', '7'],
             'float truncates' => [7.9, '7'],
-            'non-numeric reads 0' => ['abc', '0'],
-            'null reads 0 (not numeric)' => [null, '0'],
-            'empty string reads 0' => ['', '0'],
-            'true reads 0 (bool is not numeric)' => [true, '0'],
+            'negative int' => [-4, '-4'],
+            'zero' => [0, '0'],
         ];
     }
 
@@ -66,11 +64,87 @@ final class SettingsCodecTest extends TestCase
         self::assertSame($expected, SettingsCodec::encode($value, 'int'));
     }
 
+    /**
+     * @return array<string, array{mixed}> [value]
+     */
+    public static function nonNumericScalars(): array
+    {
+        return [
+            'prose string' => ['abc'],
+            'empty string' => [''],
+            'null' => [null],
+            'true' => [true],
+            'false' => [false],
+            'array' => [[]],
+        ];
+    }
+
+    /**
+     * S-shared-008 / shared-010: the int arm no longer coerces. The old body
+     * answered '0' for every one of these, storing a number the writer never
+     * sent; now the write path refuses and the caller sees why.
+     */
+    #[DataProvider('nonNumericScalars')]
+    public function testEncodeIntRefusesNonNumericScalars(mixed $value): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/requires a numeric value/');
+        SettingsCodec::encode($value, 'int');
+    }
+
+    /**
+     * S-shared-008 / shared-010: same law on the float arm.
+     */
+    #[DataProvider('nonNumericScalars')]
+    public function testEncodeFloatRefusesNonNumericScalars(mixed $value): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/requires a numeric value/');
+        SettingsCodec::encode($value, 'float');
+    }
+
+    /**
+     * S-shared-008 / shared-011: is_numeric admits INF/NAN, so the old arms
+     * round-tripped a non-finite float into the literal text 'INF' (stored)
+     * and 0.0 (decoded) — corruption with no signal. The is_finite guard
+     * refuses them in both numeric arms.
+     */
+    public function testEncodeIntRefusesNonFiniteFloats(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/requires a finite numeric value.*INF/');
+        SettingsCodec::encode(INF, 'int');
+    }
+
+    public function testEncodeFloatRefusesNonFiniteFloats(): void
+    {
+        foreach ([INF, -INF, NAN] as $nonFinite) {
+            try {
+                SettingsCodec::encode($nonFinite, 'float');
+                self::fail(sprintf('non-finite value %s was accepted by the float arm', var_export($nonFinite, true)));
+            } catch (InvalidArgumentException $e) {
+                self::assertMatchesRegularExpression('/requires a finite numeric value/', $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Round-trip pin for the refusal classes: a legal value still survives
+     * encode→decode byte-for-byte in both numeric arms, so the strictness is
+     * purely additive on the reject side.
+     */
+    public function testNumericRoundTripsSurviveTheStrictness(): void
+    {
+        self::assertSame(7, SettingsCodec::decode(SettingsCodec::encode(7, 'int'), 'int'));
+        self::assertSame(2.5, SettingsCodec::decode(SettingsCodec::encode(2.5, 'float'), 'float'));
+        self::assertSame(2.5, SettingsCodec::decode(SettingsCodec::encode('2.5', 'float'), 'float'));
+        self::assertSame(-4, SettingsCodec::decode(SettingsCodec::encode('-4', 'int'), 'int'));
+    }
+
     public function testEncodeFloatArms(): void
     {
         self::assertSame('2.5', SettingsCodec::encode(2.5, 'float'));
         self::assertSame('2.5', SettingsCodec::encode('2.5', 'float'));
-        self::assertSame('0', SettingsCodec::encode('junk', 'float'));
         self::assertSame('7', SettingsCodec::encode(7, 'float'));
     }
 
@@ -360,6 +434,47 @@ final class SettingsCodecTest extends TestCase
         // Below the floor: the (int) bound answers, not a cast of the input.
         self::assertSame(1, SettingsCodec::clampValue(0.5, 1, 3));
         self::assertSame(3, SettingsCodec::clampValue(9.5, 1, 3));
+    }
+
+    /**
+     * S-shared-008 / shared-062: NAN used to ride max(min(...)) straight
+     * through to the caller (every comparison with NAN is false, so the
+     * first-arg path answered). A non-finite candidate is misuse and raises.
+     */
+    public function testClampValueRefusesNonFiniteCandidates(): void
+    {
+        foreach ([NAN, INF, -INF] as $nonFinite) {
+            try {
+                SettingsCodec::clampValue($nonFinite, 1, 10);
+                self::fail(sprintf('non-finite candidate %s was accepted', var_export($nonFinite, true)));
+            } catch (InvalidArgumentException $e) {
+                self::assertMatchesRegularExpression('/requires a finite candidate/', $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * S-shared-008 / shared-062: an inverted bound pair used to pass
+     * silently — min>max answers $min for everything below $max, laundering
+     * the code bug. The guard names both bounds so the mis-ordered constants
+     * are diagnosable from the exception alone.
+     */
+    public function testClampValueRefusesInvertedBounds(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/bounds are inverted: min 10 is greater than max 1/');
+        SettingsCodec::clampValue(5, 10, 1);
+    }
+
+    /**
+     * Equal bounds stay legal (the degenerate pin-to-one-value case), and a
+     * legal clamp round-trips unchanged — the guards refuse misuse only.
+     */
+    public function testClampValueLegalDomainUnchanged(): void
+    {
+        self::assertSame(7, SettingsCodec::clampValue(7, 7, 7));
+        self::assertSame(0, SettingsCodec::clampValue(0, -10, 10));
+        self::assertSame(-9.5, SettingsCodec::clampValue(-9.5, -10, 10));
     }
 
     public function testTheClassIsFinalAndUninstantiable(): void
