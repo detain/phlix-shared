@@ -225,14 +225,30 @@ final readonly class RelayHttpRequestHead
     /**
      * Return a copy of this head with the Content-Length header set/updated.
      *
-     * @param int $contentLength The body size in bytes.
+     * This is the ONLY sanctioned way a Content-Length enters a relay head:
+     * {@see RelayHttpRequest::assertSafe()} refuses every other
+     * caller-supplied spelling of the framing headers (see
+     * RelayHttpRequest::FRAMING_HEADERS law), and this method writes the
+     * one exact-case name the gate lets through.
+     *
+     * @param int $contentLength The body size in bytes; must be non-negative.
      *
      * @return self A new instance with the Content-Length header added/updated.
+     *
+     * @throws InvalidArgumentException When $contentLength is negative — a
+     *                                  negative framing value is itself a
+     *                                  request-splitting payload, and the
+     *                                  sibling {@see RelayHttpResponseHead}
+     *                                  has always refused it (shared-016).
      *
      * @since 0.17.0
      */
     public function withBodySize(int $contentLength): self
     {
+        if ($contentLength < 0) {
+            throw new InvalidArgumentException('RelayHttpRequestHead: body size must be non-negative.');
+        }
+
         $headers = $this->headers;
         $headers['Content-Length'] = (string) $contentLength;
 

@@ -25,7 +25,6 @@ use function rawurldecode;
 use function str_contains;
 use function strlen;
 use function strtolower;
-use function strtoupper;
 
 use const JSON_THROW_ON_ERROR;
 
@@ -67,7 +66,13 @@ final readonly class RelayHttpRequest
 {
     /**
      * HTTP methods the relay will forward. Anything else is rejected by
-     * {@see self::assertSafe()}. Compared case-insensitively (upper-cased).
+     * {@see self::assertSafe()}. The match is EXACT-CASE: RFC 9110 methods
+     * are case-sensitive tokens, so a non-canonical spelling ('get', 'Post',
+     * padded forms) is refused outright rather than folded — the envelope
+     * forwards its method verbatim (the gate decides, it never rewrites),
+     * and a lowercase token that reached an origin server would be treated
+     * as an unknown method by every case-sensitive peer and proxy on the
+     * hop (shared-053).
      *
      * @var list<string>
      */
@@ -88,11 +93,48 @@ final readonly class RelayHttpRequest
      * {@see self::isForbiddenHeader()} and {@see self::withoutForbiddenHeaders()}
      * so the consumer can drop them before forwarding.
      *
+     * The set carries the identity/auth markers plus the whole forwarding
+     * family — `x-forwarded-for`, `x-forwarded-proto`, `x-forwarded-host`,
+     * `x-real-ip` and RFC 7239 `forwarded` — because a consumer that keys
+     * client-IP, scheme or host off ANY of them is spoofable through the
+     * tunnel the same way as through a forged `x-forwarded-for` (shared-016).
+     *
      * Names are lower-cased for case-insensitive matching.
      *
      * @var list<string>
      */
-    public const STRIPPED_HEADERS = ['x-phlix-relay-user', 'x-forwarded-for', 'authorization', 'cookie'];
+    public const STRIPPED_HEADERS = [
+        'x-phlix-relay-user',
+        'x-forwarded-for',
+        'x-forwarded-proto',
+        'x-forwarded-host',
+        'x-real-ip',
+        'forwarded',
+        'authorization',
+        'cookie',
+    ];
+
+    /**
+     * Framing headers the transport owns. The relay body is delimited by
+     * the frame stream itself (END chunk / whole-frame payload), so a
+     * producer-supplied Content-Length or Transfer-Encoding would let an
+     * untrusted hub negotiate message framing with whatever consumes the
+     * reconstituted head. Matched case-folded by
+     * {@see self::assertNotFramingHeader()}.
+     *
+     * @var list<string>
+     */
+    private const array FRAMING_HEADERS = ['content-length', 'transfer-encoding'];
+
+    /**
+     * The one raw spelling whose case-folded form is in
+     * {@see self::FRAMING_HEADERS} yet passes the gate: the exact-case
+     * `Content-Length` written by {@see RelayHttpRequestHead::withBodySize()}
+     * on the chunked HEAD path. Padding is NOT accepted — a padded twin is
+     * a distinct raw key that folds onto the sanctioned name, i.e. a
+     * case-duplicate framing value smuggled by the producer.
+     */
+    private const string SANCTIONED_FRAMING_NAME = 'Content-Length';
 
     /**
      * How many percent-decoding layers {@see self::assertSafe()} peels off
@@ -234,7 +276,18 @@ final readonly class RelayHttpRequest
      * (phlix-server's RelayConsumer does) and must not normalize it into a
      * form this gate did not inspect.
      *
-     * Method rules: must match {@see self::ALLOWED_METHODS} case-insensitively.
+     * Method rules: must be an exact-case canonical token from
+     * {@see self::ALLOWED_METHODS}; every other spelling (lowercase,
+     * mixed-case, padded) is refused, since the method rides the envelope
+     * verbatim to the consumer.
+     *
+     * Framing rules: no header name may case-fold onto
+     * {@see self::FRAMING_HEADERS} unless it spells
+     * {@see self::SANCTIONED_FRAMING_NAME} exactly — a caller-supplied
+     * `content-length`/`Transfer-Encoding` (any case, padded or not) is
+     * refused at the gate, so a case-duplicate of the sanctioned
+     * {@see RelayHttpRequestHead::withBodySize()} stamp can never reach a
+     * downstream that folds header names case-insensitively.
      *
      * Query and header rules (head-wide screen): the query string and every header name
      * and value must not contain any control character (ord < 0x20) or DEL
@@ -256,7 +309,7 @@ final readonly class RelayHttpRequest
      */
     public function assertSafe(): void
     {
-        if (!in_array(strtoupper($this->method), self::ALLOWED_METHODS, true)) {
+        if (!in_array($this->method, self::ALLOWED_METHODS, true)) {
             throw new InvalidArgumentException(
                 'RelayHttpRequest: HTTP method "' . $this->method . '" is not allowed.',
             );
@@ -309,6 +362,7 @@ final readonly class RelayHttpRequest
         foreach ($this->headers as $name => $value) {
             self::assertNoControlCharacters($name, 'header name');
             self::assertNoControlCharacters($value, 'header value');
+            self::assertNotFramingHeader($name);
         }
     }
 
@@ -364,6 +418,35 @@ final readonly class RelayHttpRequest
                     'RelayHttpRequest: "' . $label . '" must not contain control characters.',
                 );
             }
+        }
+    }
+
+    /**
+     * Refuse caller-supplied framing headers on the untrusted wire. A name
+     * whose case-folded, SP/HTAB-trimmed form is in
+     * {@see self::FRAMING_HEADERS} is rejected unless it spells
+     * {@see self::SANCTIONED_FRAMING_NAME} exactly — the canonical stamp
+     * {@see RelayHttpRequestHead::withBodySize()} writes. Case-duplicates
+     * ('content-length' alongside the sanctioned stamp, a padded
+     * 'Content-Length ') are request-splitting payloads: lenient downstream
+     * parsers fold the names together and see two framing values.
+     * Transfer-Encoding has no sanctioned spelling on this wire at all —
+     * the relay stream is self-delimiting — so every spelling is refused.
+     *
+     * @param string $name Header name (already past the control-byte screen).
+     *
+     * @throws InvalidArgumentException When the name is a refused framing header.
+     */
+    private static function assertNotFramingHeader(string $name): void
+    {
+        if ($name === self::SANCTIONED_FRAMING_NAME) {
+            return;
+        }
+
+        if (in_array(strtolower(trim($name, " \t")), self::FRAMING_HEADERS, true)) {
+            throw new InvalidArgumentException(
+                'RelayHttpRequest: framing header "' . $name . '" must not be caller-supplied.',
+            );
         }
     }
 

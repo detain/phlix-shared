@@ -132,6 +132,11 @@ final class RelayHttpRequestTest extends TestCase
             'TRACE' => ['TRACE'],
             'lowercase garbage' => ['frobnicate'],
             'empty-ish whitespace' => [' '],
+            'lowercase get' => ['get'],
+            'title-case Post' => ['Post'],
+            'mixed-case DeLeTe' => ['DeLeTe'],
+            'padded GET' => [' GET'],
+            'trailing-tab OPTIONS' => ["OPTIONS\t"],
         ];
     }
 
@@ -150,11 +155,150 @@ final class RelayHttpRequestTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_assert_safe_accepts_lower_case_method(): void
+    /**
+     * shared-053: the gate now refuses non-canonical method spellings
+     * instead of case-folding them — the envelope forwards its method
+     * verbatim (gate-decides-never-rewrites), so 'get' would have reached
+     * the origin server as an unknown method token to every
+     * case-sensitive peer on the hop. Red-first at the parent: 'get'
+     * cleared the gate there.
+     */
+    public function test_assert_safe_refuses_non_canonical_lowercase_method(): void
     {
         $req = new RelayHttpRequest('get', '/api/v1/libraries', '', [], '');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('HTTP method "get" is not allowed.');
+        $req->assertSafe();
+    }
+
+    /**
+     * The exact-case canonical tokens all pass — the refusal is about the
+     * spelling, not the method.
+     */
+    public function test_assert_safe_accepts_every_canonical_method(): void
+    {
+        foreach (RelayHttpRequest::ALLOWED_METHODS as $method) {
+            (new RelayHttpRequest($method, '/api/v1/libraries', '', [], ''))->assertSafe();
+        }
+
+        $this->addToAssertionCount(count(RelayHttpRequest::ALLOWED_METHODS));
+    }
+
+    /**
+     * shared-016: framing headers are the transport's, never the relay
+     * producer's. Any case-folded spelling of content-length or
+     * transfer-encoding is refused at the gate, so a lowercase
+     * `content-length` can never coexist with the exact-case stamp
+     * RelayHttpRequestHead::withBodySize() writes on reconstitution —
+     * a request-splitting class on any downstream that folds names.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function framingHeaderNameProvider(): array
+    {
+        return [
+            'lowercase content-length' => ['content-length'],
+            'upper CONTENT-LENGTH' => ['CONTENT-LENGTH'],
+            'title Content-length' => ['Content-length'],
+            'padded Content-Length ' => ['Content-Length '],
+            'leading-space Content-Length' => [' Content-Length'],
+            'lowercase transfer-encoding' => ['transfer-encoding'],
+            'canonical Transfer-Encoding' => ['Transfer-Encoding'],
+            'upper TRANSFER-ENCODING' => ['TRANSFER-ENCODING'],
+        ];
+    }
+
+    #[DataProvider('framingHeaderNameProvider')]
+    public function test_assert_safe_refuses_caller_supplied_framing_header(string $name): void
+    {
+        $req = new RelayHttpRequest('GET', '/x', '', [$name => '42'], '');
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('framing header');
+        $req->assertSafe();
+    }
+
+    /**
+     * The sanctioned stamp: the exact-case Content-Length written by
+     * RelayHttpRequestHead::withBodySize() must survive the reconstitution
+     * gate, or the chunked HEAD path would refuse its own producers.
+     */
+    public function test_exact_case_content_length_stamp_passes_the_gate(): void
+    {
+        $req = new RelayHttpRequest('POST', '/x', '', ['Content-Length' => '12345'], '');
         $req->assertSafe();
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * The smuggling payload from the finding, end to end: a head carrying
+     * the sanctioned stamp PLUS a case-duplicate lowercase content-length
+     * is refused, while the sanctioned stamp alone passes.
+     */
+    public function test_case_duplicate_content_length_beside_the_stamp_is_refused(): void
+    {
+        $req = new RelayHttpRequest(
+            'POST',
+            '/x',
+            '',
+            ['Content-Length' => '12345', 'content-length' => '99999'],
+            '',
+        );
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('framing header');
+        $req->assertSafe();
+    }
+
+    /**
+     * Unwire path: fromJson() inherits the framing refusal, so a hub
+     * envelope cannot smuggle a framing header without the consumer
+     * touching assertSafe() directly.
+     */
+    public function test_from_json_refjects_framing_header(): void
+    {
+        $json = '{"method":"GET","path":"/x","headers":{"transfer-encoding":"chunked"},"body":""}';
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('framing header');
+        RelayHttpRequest::fromJson($json);
+    }
+
+    /**
+     * shared-016: the forwarding family beyond x-forwarded-for joins the
+     * trust set — x-real-ip, x-forwarded-proto, x-forwarded-host and RFC
+     * 7239 forwarded — so the consumer-side strip closes every header an
+     * IP/proto/host-keyed consumer trusts.
+     */
+    public function test_forwarding_family_is_forbidden(): void
+    {
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('x-real-ip'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('X-Real-IP'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('X-Forwarded-Proto'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('x-forwarded-host'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('Forwarded'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('forwarded'));
+        $this->assertTrue(RelayHttpRequest::isForbiddenHeader('X-Forwarded-Proto '));
+        $this->assertFalse(RelayHttpRequest::isForbiddenHeader('X-Forwarded-Proto-Extra'));
+        $this->assertFalse(RelayHttpRequest::isForbiddenHeader('X-Real-Hostname'));
+    }
+
+    public function test_without_forbidden_headers_strips_forwarding_family(): void
+    {
+        $req = new RelayHttpRequest(
+            'GET',
+            '/x',
+            '',
+            [
+                'Accept' => 'application/json',
+                'X-Real-IP' => '10.0.0.9',
+                'X-Forwarded-Proto' => 'http',
+                'X-Forwarded-Host' => 'spoof.example',
+                'Forwarded' => 'for=10.0.0.9;proto=http',
+            ],
+            '',
+        );
+        $req->assertSafe();
+
+        $this->assertSame(['Accept' => 'application/json'], $req->withoutForbiddenHeaders()->headers);
     }
 
     public function test_from_json_runs_assert_safe(): void

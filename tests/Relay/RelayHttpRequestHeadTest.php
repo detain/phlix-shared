@@ -149,6 +149,27 @@ final class RelayHttpRequestHeadTest extends TestCase
         $this->assertSame(['Content-Length' => '999'], $withSize->headers);
     }
 
+    public function test_with_body_size_accepts_zero(): void
+    {
+        $head = new RelayHttpRequestHead('POST', '/api/v1/upload', '', []);
+
+        $this->assertSame(['Content-Length' => '0'], $head->withBodySize(0)->headers);
+    }
+
+    /**
+     * shared-016: a negative body size is itself a framing payload — the
+     * sibling RelayHttpResponseHead has always refused it and this method
+     * no longer differs (FUZZ-010 gap folded into the finding).
+     */
+    public function test_with_body_size_rejects_negative(): void
+    {
+        $head = new RelayHttpRequestHead('POST', '/api/v1/upload', '', []);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('body size must be non-negative');
+        $head->withBodySize(-1);
+    }
+
     /**
      * Verify json_decode depth cap was raised.
      *
@@ -260,6 +281,20 @@ final class RelayHttpRequestHeadTest extends TestCase
             'CONNECT method' => [['method' => 'CONNECT'], 'is not allowed'],
             'whitespace method' => [['method' => ' '], 'is not allowed'],
             'lowercase garbage method' => [['method' => 'frobnicate'], 'is not allowed'],
+            'lowercase get method' => [['method' => 'get'], 'is not allowed'],
+            'title-case Post method' => [['method' => 'Post'], 'is not allowed'],
+            'caller lowercase content-length' => [
+                ['headers' => ['content-length' => '99999']],
+                'framing header',
+            ],
+            'caller transfer-encoding' => [
+                ['headers' => ['Transfer-Encoding' => 'chunked']],
+                'framing header',
+            ],
+            'padded Content-Length twin' => [
+                ['headers' => ['Content-Length ' => '1']],
+                'framing header',
+            ],
             'parent traversal' => [['path' => '/a/../b'], 'must not contain ".."'],
             'double-encoded traversal' => [['path' => '/%252e%252e/b'], 'must not contain ".."'],
             'protocol-relative' => [['path' => '//evil.com'], 'protocol-relative'],
@@ -316,6 +351,8 @@ final class RelayHttpRequestHeadTest extends TestCase
                 'Cookie' => 'session=abc',
                 'X-Forwarded-For' => '10.0.0.1',
                 'X-Phlix-Relay-User' => '7',
+                'X-Real-IP' => '10.0.0.9',
+                'Forwarded' => 'for=10.0.0.9',
             ],
         ]);
 
@@ -328,6 +365,8 @@ final class RelayHttpRequestHeadTest extends TestCase
             'Cookie' => 'session=abc',
             'X-Forwarded-For' => '10.0.0.1',
             'X-Phlix-Relay-User' => '7',
+            'X-Real-IP' => '10.0.0.9',
+            'Forwarded' => 'for=10.0.0.9',
         ], $decoded->headers);
         foreach (array_keys($decoded->headers) as $name) {
             $this->assertTrue(
@@ -335,6 +374,20 @@ final class RelayHttpRequestHeadTest extends TestCase
                 $name . ' must be flagged for consumer-side stripping'
             );
         }
+    }
+
+    /**
+     * The sanctioned framing stamp — what withBodySize() writes on the
+     * chunked HEAD path — must clear the gated parse, or the gate would
+     * refuse its own producers.
+     */
+    public function test_from_json_gated_accepts_the_sanctioned_content_length_stamp(): void
+    {
+        $head = (new RelayHttpRequestHead('POST', '/api/v1/upload', '', []))->withBodySize(12345);
+
+        $decoded = RelayHttpRequestHead::fromJsonGated($head->toJson());
+
+        $this->assertSame(['Content-Length' => '12345'], $decoded->headers);
     }
 
     public function test_from_json_gated_preserves_the_raw_path_verbatim(): void
