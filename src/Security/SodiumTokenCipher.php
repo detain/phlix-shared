@@ -74,7 +74,15 @@ use RuntimeException;
  *    designed cutoff of this arm is the strict-mode section below — proposed,
  *    not in force);
  *  - fromConfig() degrading to "no cipher" warns on the same throttle instead
- *    of falling to silent plaintext at rest.
+ *    of falling to silent plaintext at rest; and
+ *  - a key file whose mode is group/world-accessible is REFUSED — the factory
+ *    returns null on the same throttle, so the host degrades to plaintext
+ *    rather than carrying on with a secret other users can read (finding
+ *    shared-021, S-shared-015). This is a CONTRACT FLIP: before that step the
+ *    loose arm warned and built the cipher anyway. A host that has measured
+ *    its own posture opts back in with {@see self::fromConfig()}'s
+ *    `$allowInsecureKeyFile`, which restores the warn-and-work arm and
+ *    changes nothing else.
  *
  * ## Strict-mode opt-in design (finding shared-057 / S-shared-039) — PROPOSED, NOT IN FORCE
  *
@@ -240,12 +248,20 @@ final class SodiumTokenCipher implements TokenCipherInterface
      * the TLS/Ed25519 key material elsewhere in the estate (finding -013:
      * prefer zero-config encryption-on over silent plaintext). File-system
      * trouble never throws in a resident worker: it degrades to null with a
-     * throttled warning. A sodium-less runtime also degrades to null here
+     * throttled warning. A key file that exists but is group/world-accessible
+     * is REFUSED the same way (null, throttled warning): loose custody is a
+     * secret leak, not a nuisance to warn around (finding shared-021). A host
+     * that has measured its own posture can restore the old warn-and-work arm
+     * with `$allowInsecureKeyFile = true`; nothing else about the key ladder
+     * changes under it. A sodium-less runtime also degrades to null here
      * (never throws from the factory); direct construction throws.
      *
      * @param mixed              $rawKey  The host's configured token-encryption key (any type)
      * @param string|null        $keyFile Optional path to a 0600 at-rest key file
      * @param LoggerInterface|null $logger Optional PSR-3 logger for posture warnings
+     * @param bool               $allowInsecureKeyFile Explicit opt-in to keep using a
+     *                   group/world-accessible key file (warn-and-work); the
+     *                   default false refuses it (finding shared-021)
      *
      * @return self|null A cipher when a valid 32-byte key was decoded or the
      *                   key file succeeded, else null (plaintext at rest,
@@ -253,8 +269,12 @@ final class SodiumTokenCipher implements TokenCipherInterface
      *
      * @since 0.60.0
      */
-    public static function fromConfig(mixed $rawKey, ?string $keyFile = null, ?LoggerInterface $logger = null): ?self
-    {
+    public static function fromConfig(
+        mixed $rawKey,
+        ?string $keyFile = null,
+        ?LoggerInterface $logger = null,
+        bool $allowInsecureKeyFile = false,
+    ): ?self {
         $configured = is_string($rawKey) && $rawKey !== '';
 
         if (!self::hasSodiumSupport()) {
@@ -272,7 +292,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
         // No usable configured key: prefer an auto-derived 0600 key file over
         // silent plaintext (phlix-server S-server-metadata-25).
         if ($keyFile !== null && $keyFile !== '') {
-            $fromFile = self::fromKeyFile($keyFile, $logger);
+            $fromFile = self::fromKeyFile($keyFile, $logger, $allowInsecureKeyFile);
             if ($fromFile !== null) {
                 return $fromFile;
             }
@@ -323,12 +343,15 @@ final class SodiumTokenCipher implements TokenCipherInterface
      *
      * Fail-safe by design: every file-system outcome degrades to null with a
      * throttled warning — nothing here throws inside a resident worker, and no
-     * key material is ever written to a log line.
+     * key material is ever written to a log line. A pre-existing file looser
+     * than 0600 is refused on the read legs unless $allowInsecureKeyFile opts
+     * the host back into the warn-and-work arm (finding shared-021); the
+     * derive leg can only ever publish a 0600 file, so it never trips this.
      */
-    private static function fromKeyFile(string $keyFile, ?LoggerInterface $logger): ?self
+    private static function fromKeyFile(string $keyFile, ?LoggerInterface $logger, bool $allowInsecureKeyFile): ?self
     {
         if (is_file($keyFile)) {
-            return self::cipherFromKeyFileContents($keyFile, $logger);
+            return self::cipherFromKeyFileContents($keyFile, $logger, $allowInsecureKeyFile);
         }
 
         $dir = dirname($keyFile);
@@ -367,7 +390,7 @@ final class SodiumTokenCipher implements TokenCipherInterface
             // A concurrent worker may have won the race — its file is just as
             // good, so fall through to the read path before giving up.
             if (is_file($keyFile)) {
-                return self::cipherFromKeyFileContents($keyFile, $logger);
+                return self::cipherFromKeyFileContents($keyFile, $logger, $allowInsecureKeyFile);
             }
             self::warnKeyFile('key could not be moved into place', $logger);
             return null;
@@ -377,16 +400,23 @@ final class SodiumTokenCipher implements TokenCipherInterface
         // Read the FINAL bytes back rather than trusting the in-memory
         // candidate: concurrent derivations converge on the file that ends up
         // in place, not on whatever this worker happened to generate.
-        return self::cipherFromKeyFileContents($keyFile, $logger);
+        return self::cipherFromKeyFileContents($keyFile, $logger, $allowInsecureKeyFile);
     }
 
     /**
      * Decode an existing key file's contents into a cipher, warning (on the
      * shared key-file throttle) and degrading to null when the file is
-     * unreadable, malformed, or looser than 0600.
+     * unreadable, malformed, or looser than 0600. The loose arm refuses by
+     * default (finding shared-021: a group/world-readable key is a leaked
+     * secret, and warn-and-work let that leak ride forever); $allowInsecureKeyFile
+     * is the host's explicit opt-in back to the old warn-and-work posture,
+     * which still warns once per throttle window on the same channel.
      */
-    private static function cipherFromKeyFileContents(string $keyFile, ?LoggerInterface $logger): ?self
-    {
+    private static function cipherFromKeyFileContents(
+        string $keyFile,
+        ?LoggerInterface $logger,
+        bool $allowInsecureKeyFile = false,
+    ): ?self {
         $contents = @file_get_contents($keyFile);
         if (!is_string($contents)) {
             self::warnKeyFile('it is unreadable', $logger);
@@ -401,7 +431,15 @@ final class SodiumTokenCipher implements TokenCipherInterface
 
         $mode = @fileperms($keyFile);
         if (is_int($mode) && ($mode & 077) !== 0) {
-            self::warnKeyFile('its permissions are group/world-accessible', $logger);
+            if (!$allowInsecureKeyFile) {
+                self::warnKeyFile(
+                    'its permissions are group/world-accessible; 0600 is required '
+                    . '(allowInsecureKeyFile opts back into using it anyway)',
+                    $logger,
+                );
+                return null;
+            }
+            self::warnKeyFileLooseAccepted($logger);
         }
 
         return new self($key, $logger);
@@ -473,6 +511,26 @@ final class SodiumTokenCipher implements TokenCipherInterface
         $logger?->warning(
             'token-cipher: token encryption key file is unusable because ' . $reason
             . '; continuing without it' . self::postureThrottleNote($seen),
+        );
+    }
+
+    /**
+     * Throttled operator warning for the explicit opt-in arm: the key file is
+     * group/world-accessible, the host said allow it, so the cipher is built
+     * anyway — but the exposure stays loud on the shared key-file channel
+     * (finding shared-021: the opt-in must never read as an all-clear).
+     */
+    private static function warnKeyFileLooseAccepted(?LoggerInterface $logger): void
+    {
+        $seen = self::throttlePostureWarning(self::WARN_CHANNEL_KEYFILE);
+        if ($seen === null) {
+            return;
+        }
+
+        $logger?->warning(
+            'token-cipher: token encryption key file permissions are group/world-accessible; '
+            . 'the host set allowInsecureKeyFile so the cipher was built on the exposed key anyway'
+            . self::postureThrottleNote($seen),
         );
     }
 

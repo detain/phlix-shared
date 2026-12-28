@@ -397,7 +397,14 @@ final class SodiumTokenCipherTest extends TestCase
         );
     }
 
-    public function test_loose_key_file_permissions_are_warned_once_but_still_usable(): void
+    /**
+     * shared-021 / S-shared-015 contract flip: a group/world-readable key
+     * file is a leaked secret, so the loose arm now REFUSES — fromConfig()
+     * degrades to null (host falls to plaintext, loudly warned on both the
+     * keyfile and plaintext channels) instead of the old warn-and-work that
+     * let the exposure ride forever.
+     */
+    public function test_loose_key_file_permissions_are_refused(): void
     {
         $dir = self::makeScratchDir();
         $keyFile = $dir . '/token.key';
@@ -409,17 +416,92 @@ final class SodiumTokenCipherTest extends TestCase
 
             $cipher = SodiumTokenCipher::fromConfig(null, $keyFile, $log);
 
+            $this->assertNull(
+                $cipher,
+                'a loose-permission key file must refuse the cipher — warn-and-work was the shared-021 defect'
+            );
+            $this->assertSame(
+                1,
+                $log->countContaining('group/world-accessible'),
+                'the permission refusal warns once, not per read'
+            );
+            $this->assertSame(
+                1,
+                $log->countContaining('token encryption is OFF'),
+                'the refusal still lands the host on the loud plaintext-at-rest degrade'
+            );
+        } finally {
+            self::removeScratchDir($dir);
+        }
+    }
+
+    /**
+     * The explicit allowInsecure opt-in: the host that has measured its own
+     * posture gets the old warn-and-work arm back — a usable cipher on the
+     * loose key — but the exposure still warns once per throttle window, and
+     * the line names the knob so the log can never read as an all-clear.
+     */
+    public function test_loose_key_file_permissions_warn_and_work_under_the_explicit_opt_in(): void
+    {
+        $dir = self::makeScratchDir();
+        $keyFile = $dir . '/token.key';
+        $log = new RecordingTokenCipherLogger();
+
+        try {
+            $originalKey = base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES));
+            file_put_contents($keyFile, $originalKey);
+            chmod($keyFile, 0644);
+
+            $cipher = SodiumTokenCipher::fromConfig(null, $keyFile, $log, true);
+
             $this->assertInstanceOf(
                 SodiumTokenCipher::class,
                 $cipher,
-                'a loose-but-valid key still builds the cipher — the warning names the exposure, it does not disable encryption'
+                'allowInsecureKeyFile=true restores the warn-and-work arm and changes nothing else'
             );
             $this->assertSame(self::TOKEN, $cipher->decrypt($cipher->encrypt(self::TOKEN)));
             $this->assertSame(
                 1,
                 $log->countContaining('group/world-accessible'),
-                'the permission posture warns once, not per read'
+                'the opted-in posture warns once, never zero times'
             );
+            $this->assertSame(
+                0,
+                $log->countContaining('token encryption is OFF'),
+                'an opted-in loose key builds a cipher, so there is no plaintext degrade to warn'
+            );
+            $decoded = base64_decode($originalKey, true);
+            self::assertIsString($decoded);
+            $original = new SodiumTokenCipher($decoded);
+            $this->assertSame(
+                self::TOKEN,
+                $original->decrypt($cipher->encrypt(self::TOKEN)),
+                'the resident cipher holds the file key, not a substitute'
+            );
+        } finally {
+            self::removeScratchDir($dir);
+        }
+    }
+
+    /**
+     * The refusal is keyed on the mode bits, not on the read path: a 0600
+     * file needs no opt-in and refuses nothing (complements the derive-leg
+     * pin above, which proves 0600-from-birth).
+     */
+    public function test_tight_key_file_permissions_need_no_opt_in(): void
+    {
+        $dir = self::makeScratchDir();
+        $keyFile = $dir . '/token.key';
+        $log = new RecordingTokenCipherLogger();
+
+        try {
+            file_put_contents($keyFile, base64_encode(random_bytes(SODIUM_CRYPTO_SECRETBOX_KEYBYTES)));
+            chmod($keyFile, 0600);
+
+            $cipher = SodiumTokenCipher::fromConfig(null, $keyFile, $log);
+
+            $this->assertInstanceOf(SodiumTokenCipher::class, $cipher);
+            $this->assertSame(0, $log->countContaining('group/world-accessible'));
         } finally {
             self::removeScratchDir($dir);
         }
