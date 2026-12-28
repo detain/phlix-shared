@@ -136,6 +136,24 @@ still feeds it the installed-plugin `manifest_json` stamp — migrates to
 `getRawData()`; that caller's migration is the removal gate (shared-027 /
 S-shared-009).
 
+Changed: **contract** — `Support\Backoff::jittered()` now clamps the
+post-jitter answer to the cap and refuses a `jitterRatio` outside [0, 1].
+Previously the multiplier `1 + jitterRatio` rode on top of the capped
+exponential unchecked, so `jittered(9, 5, 300, 0.3)` could answer 390
+against a 300 s ceiling, and an absurd ratio widened into nonsense (5.0
+→ 360 against a 60 s cap; -2.0 → a -60 s "wait"). The ceiling is now a
+law on the returned delay, and out-of-range ratios throw
+`InvalidArgumentException` at the entry seam (the class is static-only, so
+there is no constructor to reject them). **Schedule-shape disclosure:**
+this reshapes the high tail of retry storms — a jittered reconnect at the
+capped end of the ladder now parks at the cap instead of overshooting it by
+up to `cap * jitterRatio`, pulling worst-case reconnect timing slightly
+earlier. No wire contract is involved (shared-049 / S-shared-034). The
+default draw's fork law is documented in the same pass (shared-075):
+`mt_rand()` inherits the parent MT seed across forks, so forked workers
+correlate their jitter; production consumers that fork should pass a
+`random_int`-based `rng`, now spelled out in the method docblock.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

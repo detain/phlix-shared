@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Support;
 
+use InvalidArgumentException;
+
 /**
  * Reconnect Backoff Math - Stepped and Jittered Curves
  *
@@ -67,11 +69,36 @@ final class Backoff
      * (`$exponential * (1 + $jitter * ((mt_rand() / mt_getrandmax()) * 2 - 1))`),
      * lifted with the random draw behind an injectable seam.
      *
+     * The CAP is a ceiling on the ANSWER, not only on the exponential: the
+     * post-jitter product is clamped back with `min(..., $cap)`, so the high
+     * edge of a capped attempt answers the cap instead of
+     * `cap * (1 + jitterRatio)` (shared-049). This reshapes the top of the
+     * retry-storm distribution — a schedule-shape change, disclosed at tag.
+     *
+     * MT-seed law across forks (shared-075): the default draw is
+     * `mt_rand() / mt_getrandmax()`, and a forked child inherits the
+     * PARENT'S MT SEED — children that fail on the same attempt therefore
+     * draw the SAME jitter unit and their retry storms stay correlated (the
+     * thundering-herd residue the SHARED-HANDLE law already reasons about
+     * for curl). Production consumers that fork workers and want
+     * independent jitter should pass an `$rng` built on the OS CSPRNG,
+     * which carries no inherited state:
+     * `static fn (): float => random_int(0, PHP_INT_MAX) / PHP_INT_MAX`.
+     * The default stays `mt_rand()` for behavior compatibility; the
+     * fork-correlation is now a documented law rather than a surprise.
+     *
      * @param callable():float|null $rng Returns a unit reading in [0, 1];
-     *                                   null uses `mt_rand() / mt_getrandmax()`.
+     *                                   null uses `mt_rand() / mt_getrandmax()`
+     *                                   (see the fork-seed law above).
      *                                   0 pins the low edge of the spread,
      *                                   1 the high edge, 0.5 the un-jittered
      *                                   center.
+     *
+     * @throws InvalidArgumentException when $jitterRatio lies outside
+     *                                   [0, 1]. This class is static-only
+     *                                   (private constructor), so the
+     *                                   seat's "ctor rejects the ratio" law
+     *                                   lands at this entry seam.
      */
     public static function jittered(
         int $attempt,
@@ -80,6 +107,17 @@ final class Backoff
         float $jitterRatio = 0.3,
         ?callable $rng = null,
     ): int {
+        // Fail loud before the draw: a ratio outside [0, 1] is not a wider
+        // spread but nonsense arithmetic — 5.0 multiplied a capped 60 s up
+        // into 360, -2.0 manufactured a -60 s "wait" (the absurd-ratio arm of
+        // shared-049). Refuse both at the entry seam.
+        if ($jitterRatio < 0.0 || $jitterRatio > 1.0) {
+            throw new InvalidArgumentException(sprintf(
+                'Backoff::jittered() requires a jitterRatio within [0, 1]; got %s.',
+                (string) $jitterRatio
+            ));
+        }
+
         // The rng seam can land on exact int (PHP's `/` yields int when
         // int/int divides evenly), so read it explicitly as the float the
         // jitter math below always meant.
@@ -87,7 +125,9 @@ final class Backoff
         $exponential = self::stepped($attempt, $base, $cap);
         $multiplier = 1.0 + $jitterRatio * ((2.0 * $unit) - 1.0);
 
-        return (int) round((float) $exponential * $multiplier);
+        // Clamp after the multiplier: the cap wins over the jittered answer
+        // too, so no draw can push a reconnect past the ceiling it documents.
+        return min((int) round((float) $exponential * $multiplier), $cap);
     }
 
     /**

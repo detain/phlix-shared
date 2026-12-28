@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Phlix\Shared\Tests\Support;
 
+use InvalidArgumentException;
 use Phlix\Shared\Support\Backoff;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -83,8 +85,50 @@ final class BackoffTest extends TestCase
         $low = static fn (): float => 0.0;
 
         // capped at 60 * 0.7 = 42 - jitter pulls BELOW the cap by design
-        // (the cap is on the exponential, not the jittered answer).
+        // (the clamp law: the cap is the ceiling on the jittered ANSWER, so
+        // the low multiplier still lands under it while the high edge parks
+        // at the cap itself - see the high-edge pin below).
         self::assertSame(42, Backoff::jittered(10, 5, 60, 0.3, $low));
+    }
+
+    public function test_jitter_high_edge_at_the_cap_never_exceeds_it(): void
+    {
+        $high = static fn (): float => 1.0;
+
+        // Pre-clamp the same draw answered 390 against a 300 cap (shared-049);
+        // the post-jitter clamp parks the high edge AT the cap instead.
+        self::assertSame(300, Backoff::jittered(9, 5, 300, 0.3, $high));
+        self::assertSame(60, Backoff::jittered(4, 5, 60, 0.5, $high));
+    }
+
+    /**
+     * @return iterable<string, array{float}>
+     */
+    public static function outOfRangeRatios(): iterable
+    {
+        yield 'above one' => [1.5];
+        yield 'absurd high' => [5.0];
+        yield 'exactly above' => [1.0000001];
+        yield 'negative' => [-0.1];
+        yield 'absurd negative' => [-2.0];
+    }
+
+    #[DataProvider('outOfRangeRatios')]
+    public function test_jittered_rejects_ratio_outside_unit_interval(float $ratio): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // The class is static-only (private constructor), so the seat's
+        // "ctor rejects ratio outside [0,1]" law lands at this entry seam.
+        Backoff::jittered(4, 5, 60, $ratio, static fn (): float => 1.0);
+    }
+
+    public function test_jittered_accepts_the_unit_interval_endpoints(): void
+    {
+        // The closed endpoints are legal: 0 collapses to stepped, 1 is the
+        // widest honest spread. Neither may throw.
+        self::assertSame(60, Backoff::jittered(4, 5, 60, 0.0, static fn (): float => 0.5));
+        self::assertSame(60, Backoff::jittered(4, 5, 60, 1.0, static fn (): float => 0.5));
     }
 
     public function test_jitter_zero_ratio_collapses_to_stepped(): void
