@@ -341,6 +341,28 @@ reflection pin that the DTO is not `Throwable`; `EnvelopeTest` pins
 legacy pair on all three arms; `CurlArrTransportValidationTest` follows the
 unified programmer-error type.
 
+Added: **contract (additive)** — `Phlix\Shared\SyncPlay\{Framing, TimeSync}`,
+the canonical SyncPlay wire law lifted out of the three repo-local twins
+(S-playback-038, finding console-playback-046). `Framing` owns the envelope
+encode/decode, the SPEC §2 `protocol_version` receive gate and the two
+members `Relay\SyncPlayDialect` deliberately excludes (the stamped version,
+the dispatch-only legacy `error` type); `TimeSync` is the SPEC §5 NTP-style
+clock estimator — weighted-mean offset over the real weight sum (the
+server twin's legacy `max(1, weightSum)` divisor is the shipped defect this
+SSOT makes structurally impossible), `Math.round` tie semantics, strict
+variance stability, monotonic-clock RTT/drift intervals (the
+phlix-console-playback-013 cure), the trained-clock freshness predicate (the
+S-playback-012 cure) and the `MAX_OFFSET_MS` plausibility clamp (the
+S-playback-013 cure). Both classes are pure computation, no I/O — inside the
+charter. `tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php` is the
+frozen golden-vector corpus, pinned byte-exact against the shipped console
+math at `ad09d8d` before the lift; `tests/SyncPlay/SyncPlayGoldenVectorsTest.php`
+runs it and sha256-pins the corpus so a silent edit reddens first. The
+console runs a byte-identical vendored copy against its delegating wrappers;
+the server and hub legs are the deferred riders named in the landing.
+`AGENTS.md` and `README.md` gain the namespace. New public surface rides the
+next minor; no tag created, `Version::VERSION` untouched.
+
 ## [0.60.0] - 2026-12-11
 
 Minor: v0.60.0 release cut (program `phlix-plate-1211` lane P12a,

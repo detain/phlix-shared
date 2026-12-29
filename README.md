@@ -121,6 +121,12 @@ there to help you choose *which* class to depend on, not to get started.
   plus `Relay\{RelayHttpRequest, RelayHttpRequestHead, RelayHttpRequestChunk, RelayHttpRequestCodec}` and
   `Relay\{RelayHttpResponseHead, RelayHttpResponseChunk, RelayHttpResponseCodec}` —
   HTTP-over-relay request/response envelopes + `HEAD -> BODY* -> END` chunk framing (0.10.0+).
+- `Phlix\Shared\SyncPlay\{Framing, TimeSync}` — canonical SyncPlay wire law (S-playback-038): the envelope
+  encoder/decoder with the SPEC §2 receive gate, and the SPEC §5 NTP-style clock estimator. These are the
+  single source of truth for math the server, hub and console each re-transcribed until the twin-divisor bug
+  shipped (finding console-playback-046); consumers keep thin delegating seams and every repo runs the same
+  frozen golden-vector corpus (`tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php`, sha256-pinned by
+  `tests/SyncPlay/SyncPlayGoldenVectorsTest.php`).
 - `Phlix\Shared\Arr\{ArrClientInterface, ArrClientFactory, AbstractArrClient, BazarrClient, ProwlarrClient, RadarrClient, SonarrClient, SyncResult, TrashGuidesProvider}` —
   *arr HTTP clients with their factory, shared base, sync value object and
   TrashGuides provider; `Arr\Transport\{ArrTransportInterface, CurlArrTransport}` is the pluggable

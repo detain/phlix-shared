@@ -137,6 +137,14 @@ src/
   Support/   # Phlix\Shared\Support\* — shared runtime utilities: env
              #   readers with bool laws, Clock, Backoff, Json, plus the
              #   PayloadAssert trait for wire DTOs
+  SyncPlay/  # Phlix\Shared\SyncPlay\* — canonical SyncPlay wire law
+             #   (S-playback-038): Framing (envelope encode/decode + the
+             #   SPEC §2 receive gate) and TimeSync (SPEC §5 NTP-style
+             #   clock estimator). The estate SSOT for math the server,
+             #   hub and console each re-transcribed until the twin-
+             #   divisor bug shipped (finding console-playback-046); the
+             #   frozen golden-vector corpus under tests/SyncPlay/ is
+             #   sha256-pinned by every consumer runner
   Updates/   # Phlix\Shared\Updates\* — core-update check result +
              #   remote version-marker fetcher contract (v0.57 wave)
   Version.php
@@ -164,7 +172,10 @@ metrics read contract, rate limiting, the
 settings value codec, update-check results); `Schema/`, `Security/` and
 `Support/` are shared helpers (schema-path resolution, the
 HMAC/JWT/Ed25519/PKCE seams, and the env/clock/backoff/JSON utilities
-plus the wire-DTO assertion trait); `Version.php` is the single version
+plus the wire-DTO assertion trait); `SyncPlay/` carries the canonical
+SyncPlay framing + clock-estimator math lifted out of the three repo-local
+twins (S-playback-038, finding console-playback-046 — pure computation, no
+I/O, fully inside the charter); `Version.php` is the single version
 marker consumers pin. A new helper belongs in the namespace of the
 contract it serves — if it serves none of them, it likely belongs in the
 consumer's own repo.
