@@ -46,14 +46,14 @@
         "0 errors and 28 warnings", so the tripwire measured nothing.) The
         gate now reports:
 
-            A TOTAL OF 0 ERRORS AND 267 WARNINGS WERE FOUND IN 19 FILES
+            A TOTAL OF 0 ERRORS AND 282 WARNINGS WERE FOUND IN 21 FILES
 
-        with `--report=source` attributing all 267 to a single sniff,
+        with `--report=source` attributing all 282 to a single sniff,
         Generic.Files.LineLength, and zero fixable markers in the full
         report — long lines in generated-pin fixtures dominate (104
         ServerSettingsSchemaTest, 43 OriginPolicyTest, 35 HubSettingsSchemaTest,
-        21 SettingsSchemaAssertions, 5 SodiumTokenCipherTest, 59 spread over
-        the remaining 14 files).
+        21 SettingsSchemaAssertions, 5 SodiumTokenCipherTest, 74 spread over
+        the remaining 16 files).
         DRIFT RITUAL: every step that adds test lines rotates the figure
         above. Re-measure with `phpcs --standard=phpcs-tests.xml
         --report=summary` from the repo root and correct this prose in the
@@ -98,7 +98,7 @@
         and `-n` still exits 0 while deleting warnings from the report. Run
         this ruleset's own corpus without the config line below, phpcs
         4.0.4 exits 2. A gate that trusts its exit code would therefore be
-        permanently red here over the 267 pre-existing LineLength warnings
+        permanently red here over the 282 pre-existing LineLength warnings
         (long lines in generated-pin fixtures, none of them fixable), and
         the next person would silence it with `-n`. Re-measure this sentence
         on any phpcs major bump (the 3.13.6-to-4.0.4 bump above is that

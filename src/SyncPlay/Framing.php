@@ -70,7 +70,7 @@ final class Framing
     {
         $message['protocol_version'] = self::PROTOCOL_VERSION;
 
-        return (string) json_encode($message, JSON_THROW_ON_ERROR);
+        return json_encode($message, JSON_THROW_ON_ERROR);
     }
 
     /**

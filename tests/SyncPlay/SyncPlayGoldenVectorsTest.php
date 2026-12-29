@@ -88,9 +88,9 @@ final class SyncPlayGoldenVectorsTest extends TestCase
         self::assertCount(24, $vectors['framing']);
         self::assertCount(29, $vectors['timesync']);
 
-        $names = array_column($vectors['framing'], 'name');
+        $names = array_map(static fn (array $case): string => self::nameArg($case), $vectors['framing']);
         self::assertSame($names, array_values(array_unique($names)), 'Framing case names must be unique.');
-        $names = array_column($vectors['timesync'], 'name');
+        $names = array_map(static fn (array $case): string => self::nameArg($case), $vectors['timesync']);
         self::assertSame($names, array_values(array_unique($names)), 'TimeSync case names must be unique.');
     }
 
@@ -158,8 +158,8 @@ final class SyncPlayGoldenVectorsTest extends TestCase
     public static function framingCases(): iterable
     {
         foreach (self::load()['framing'] as $case) {
-            /** @var array<string, mixed> $case */
-            yield str_replace(' ', '_', (string) $case['name']) => [(string) $case['name'], $case];
+            $name = self::nameArg($case);
+            yield str_replace(' ', '_', $name) => [$name, $case];
         }
     }
 
@@ -264,8 +264,8 @@ final class SyncPlayGoldenVectorsTest extends TestCase
     public static function timesyncCases(): iterable
     {
         foreach (self::load()['timesync'] as $case) {
-            /** @var array<string, mixed> $case */
-            yield str_replace(' ', '_', (string) $case['name']) => [(string) $case['name'], $case];
+            $name = self::nameArg($case);
+            yield str_replace(' ', '_', $name) => [$name, $case];
         }
     }
 
@@ -286,6 +286,17 @@ final class SyncPlayGoldenVectorsTest extends TestCase
         $vectors = require self::FIXTURE;
 
         return $vectors;
+    }
+
+    /**
+     * @param array<string, mixed> $case
+     */
+    private static function nameArg(array $case): string
+    {
+        $name = $case['name'];
+        self::assertIsString($name);
+
+        return $name;
     }
 
     /**

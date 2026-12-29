@@ -81,7 +81,7 @@ jobs:
         run: ./vendor/bin/phpcs --standard=PSR12 --colors src/
 
       # Additive tests/ gate (mirrors phlix-server coding-standards.yml). THE
-      # GATE IS phpcs's NONZERO EXIT CODE: errors exit non-zero; the 267
+      # GATE IS phpcs's NONZERO EXIT CODE: errors exit non-zero; the 282
       # pre-existing LineLength warnings stay printed in the log and are
       # neutralized in the exit math ONLY by the documented
       # ignore_warnings_on_exit config inside phpcs-tests.xml — never by `-n`,

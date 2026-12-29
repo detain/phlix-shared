@@ -354,7 +354,12 @@ variance stability, monotonic-clock RTT/drift intervals (the
 phlix-console-playback-013 cure), the trained-clock freshness predicate (the
 S-playback-012 cure) and the `MAX_OFFSET_MS` plausibility clamp (the
 S-playback-013 cure). Both classes are pure computation, no I/O — inside the
-charter. `tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php` is the
+charter. The math is copied from the shipped console tip (post-012/-013); the
+only textual deltas are psalm strict-binary-operands hygiene casts
+(`InvalidOperand`/`RedundantCast` cures), value-identical — `(float) int /
+float` and `1.0 / (float) $x` produce the doubles PHP's division already
+returned — and the corpus re-ran 135/135 green over them.
+`tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php` is the
 frozen golden-vector corpus, pinned byte-exact against the shipped console
 math at `ad09d8d` before the lift; `tests/SyncPlay/SyncPlayGoldenVectorsTest.php`
 runs it and sha256-pins the corpus so a silent edit reddens first. The

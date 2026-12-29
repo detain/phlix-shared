@@ -240,7 +240,7 @@ final class TimeSync
      */
     public function __construct(?\Closure $now = null, ?\Closure $mono = null)
     {
-        $this->now = $now ?? static fn (): int => (int) (microtime(true) * 1000);
+        $this->now = $now ?? static fn (): int => (int) (microtime(true) * 1000.0);
         // hrtime(true) is nanoseconds on every supported platform; intdiv
         // truncates to whole monotonic milliseconds.
         $this->mono = $mono ?? static fn (): int => intdiv(hrtime(true), 1_000_000);
@@ -420,9 +420,11 @@ final class TimeSync
         }
 
         $offsetDelta = $last['offset'] - $first['offset'];
-        $drift = $offsetDelta / $timeDelta;
+        // (float) on the int leg: psalm strict-ops hygiene, value-identical —
+        // int/float division already produced this double before the cast.
+        $drift = (float) $offsetDelta / (float) $timeDelta;
 
-        $this->driftRate = 1.0 + (self::DRIFT_CORRECTION_FACTOR * $drift) / 1000;
+        $this->driftRate = 1.0 + (self::DRIFT_CORRECTION_FACTOR * $drift) / 1000.0;
 
         $this->driftRate = min(self::DRIFT_RATE_MAX, max(self::DRIFT_RATE_MIN, $this->driftRate));
     }
@@ -469,7 +471,7 @@ final class TimeSync
 
         $last = $this->samples[$count - 1];
 
-        return (int) max(0, ($this->mono)() - $last['monoMs']);
+        return max(0, ($this->mono)() - $last['monoMs']);
     }
 
     /**
@@ -533,7 +535,7 @@ final class TimeSync
     {
         $timeDelta = $serverTime - $clientTime;
 
-        return (int) ($serverTime + ($timeDelta * (1.0 - $this->driftRate)));
+        return (int) ((float) $serverTime + ((float) $timeDelta * (1.0 - $this->driftRate)));
     }
 
     /**
@@ -562,7 +564,7 @@ final class TimeSync
         $synchronizedNow = ($now ?? ($this->now)()) + $this->getOffset();
         $elapsed = max(0, $synchronizedNow - $serverTime);
 
-        return (int) ($position + $elapsed * $this->driftRate);
+        return (int) ((float) $position + ((float) $elapsed * $this->driftRate));
     }
 
     /**
@@ -668,8 +670,11 @@ final class TimeSync
         $weightSum = 0.0;
 
         foreach ($recent as $sample) {
-            $weight = 1 / max(1, $sample['rtt']);
-            $weightedSum += $sample['offset'] * $weight;
+            // (float) casts are psalm strict-ops hygiene, value-identical:
+            // PHP int/int division already returned the same double (or an
+            // exactly-equal int widened on the += into the float accumulator).
+            $weight = 1.0 / (float) max(1, $sample['rtt']);
+            $weightedSum += (float) $sample['offset'] * $weight;
             $weightSum += $weight;
         }
 
@@ -714,12 +719,12 @@ final class TimeSync
         $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
         $total = 0.0;
         foreach ($recent as $sample) {
-            $total += $sample['rtt'] / 2;
+            $total += (float) $sample['rtt'] / 2.0;
         }
 
         // Math.trunc(total / max(1, count)) — PHP's int cast truncates
         // toward zero, identical for this non-negative sum.
-        return (int) ($total / max(1, count($recent)));
+        return (int) ($total / (float) max(1, count($recent)));
     }
 
     /** Pure stability (offset-variance) computation over the recent window. */
@@ -731,14 +736,14 @@ final class TimeSync
 
         $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
         $offsets = array_column($recent, 'offset');
-        $mean = array_sum($offsets) / count($offsets);
+        $mean = (float) (array_sum($offsets) / count($offsets));
 
         $varianceSum = 0.0;
         foreach ($offsets as $offset) {
-            $diff = $offset - $mean;
+            $diff = (float) $offset - $mean;
             $varianceSum += $diff * $diff;
         }
-        $variance = $varianceSum / count($offsets);
+        $variance = $varianceSum / (float) count($offsets);
 
         return $variance < self::STABILITY_VARIANCE_THRESHOLD;
     }
