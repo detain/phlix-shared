@@ -77,9 +77,9 @@ final class MigrationCorpusEqualityTest extends TestCase
             $byRepo[$row['repo']] = ($byRepo[$row['repo']] ?? 0) + 1;
         }
 
-        self::assertSame(202, count($rows), 'Harvested corpus row count (145 server + 57 hub at generation tips).');
+        self::assertSame(203, count($rows), 'Harvested corpus row count (145 server + 58 hub at generation tips).');
         self::assertSame(145, $byRepo['phlix-server'] ?? null);
-        self::assertSame(57, $byRepo['phlix-hub'] ?? null);
+        self::assertSame(58, $byRepo['phlix-hub'] ?? null);
 
         $order = array_map(static fn (array $r): string => $r['repo'] . '/' . $r['relpath'], $rows);
         $sorted = $order;

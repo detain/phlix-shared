@@ -11,17 +11,17 @@
  * Every consumer migration file, hashed by the CONSUMER's own
  * MigrationRunner::checksum (server via reflection on the private static; hub
  * public) at the generation tips recorded below. consumer_checksum
- * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 202
+ * === shared MigrationChecksum::checksum(bytes) was asserted for ALL 203
  * files at harvest time; the harvest writes nothing if any file diverges.
  *
  * Lineage: v0.57 leg 0.12 (M-31) design pre-proof harness, first harvested 2026-11-19,
  * refreshed 2026-12-10 (L-shared-harvest-1210) and 2026-12-16 (lane shrecap-1216).
  * Those runs cited an ephemeral /tmp generator; the generator is this file.
  *
- * Generation tips: phlix-server a2d0e0310db56045eb49b4fb6eeca185411472b2 /
- * phlix-hub 3e8e7ab9d8abefa03dbb0e8822669752003a57c7.
+ * Generation tips: phlix-server 11da77d84b632a84aac528b4c49d7281f75c9509 /
+ * phlix-hub b3c2b557b4238d1f19efdee773ec33a6c827f640.
  * Rows ordered by (repo, relpath) strcmp; relpath is basename under
- * <repo>/migrations/. Census: 57 phlix-hub, 145 phlix-server.
+ * <repo>/migrations/. Census: 58 phlix-hub, 145 phlix-server.
  *
  * @copyright 2026 Joe Huss <detain@interserver.net>
  * @license   MIT
@@ -371,6 +371,12 @@ return [
         'relpath' => '071_drop_shared_libraries.sql',
         'raw_md5' => 'f60c077ef49888d8b5b096e8e61e551d',
         'consumer_checksum' => '33f8f58e990fa2650aead54317cbf5af',
+    ],
+    [
+        'repo' => 'phlix-hub',
+        'relpath' => '072_drop_vestigial_dead_columns.sql',
+        'raw_md5' => '52749ff848849c125b3c1dc827bf5999',
+        'consumer_checksum' => '12f832ebb488b5ef1ecd0e62b59b0e6f',
     ],
     [
         'repo' => 'phlix-server',
