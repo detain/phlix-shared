@@ -454,9 +454,10 @@ final class TimeSync
      * monotonic clock; `null` when the window is empty. The window carries no
      * expiry of its own — after a sleep or a frozen timer tab the aggregates
      * keep serving stale time with full confidence — so consumers decide
-     * their own freshness bound from this accessor. Clamped at 0 (defensive:
-     * a monotonic clock cannot step backwards, but a scripted test clock
-     * can). Measuring against the monotonic leg is the point of the second
+     * their own freshness bound from this accessor. Clamped at 0 and
+     * truncated to whole ms (defensive: a monotonic clock cannot step
+     * backwards and answers in integers, but a scripted test clock can do
+     * neither). Measuring against the monotonic leg is the point of the second
      * clock: an NTP step between samples must not make an old sample read
      * young, or a young one read ancient (finding phlix-console-playback-013).
      *
@@ -471,7 +472,24 @@ final class TimeSync
 
         $last = $this->samples[$count - 1];
 
-        return max(0, ($this->mono)() - $last['monoMs']);
+        return self::truncMs(max(0, ($this->mono)() - $last['monoMs']));
+    }
+
+    /**
+     * Truncate a clock reading to whole milliseconds — the shipped twin's
+     * `(int)` on the age leg, kept as a named helper so the cast is
+     * single-typed at its one call site (psalm's strictBinaryOperands bar
+     * rejects `(int)` on a value its docblock model already proves `int`,
+     * yet the `\Closure(): int` promise on `$this->mono` is a docblock, not
+     * a runtime law: the constructor accepts ANY closure, and a float-
+     * returning one through the `: ?int` return type without this
+     * truncation raises an uncaught TypeError at the resident-worker seam
+     * — a crash, not a lint (r2 major on this file). The int domain passes
+     * through byte-identical.
+     */
+    private static function truncMs(int|float $value): int
+    {
+        return (int) $value;
     }
 
     /**
@@ -736,14 +754,48 @@ final class TimeSync
 
         $recent = array_slice($this->samples, -self::OFFSET_SAMPLE_COUNT);
         $offsets = array_column($recent, 'offset');
-        $mean = (float) (array_sum($offsets) / count($offsets));
+        $count = count($offsets);
+        /**
+         * `array_sum()`'s documented return is `int|float`: an integer total
+         * that overflows PHP_INT_MAX comes back a float. The union is the
+         * whole point — it is what decides which domain the variance lives in.
+         *
+         * @var int|float $sum
+         */
+        $sum = array_sum($offsets);
 
         $varianceSum = 0.0;
-        foreach ($offsets as $offset) {
-            $diff = (float) $offset - $mean;
-            $varianceSum += $diff * $diff;
+        if (is_int($sum) && $sum % $count === 0) {
+            // THE INTEGER DOMAIN — the pre-lift law this file transcribes.
+            // PHP's `int / int` returns an INT exactly when the total divides,
+            // so every difference below is an exact integer and no square ever
+            // touches a double. Casting either leg would NOT be a no-op: at
+            // 1e18 the double spacing is 128, so five offsets 8 ms apart
+            // collapse onto one double, every difference reads 0, the variance
+            // reads 0 and a clock stamping wildly is reported STABLE — the
+            // r2 critical on this file. The cure is therefore the domain split
+            // itself, not a cast: each arm is single-typed, which is what
+            // psalm's `strictBinaryOperands` bar actually wants, and the
+            // analysers stay green with no precision destroyed.
+            $mean = intdiv($sum, $count);
+            foreach ($offsets as $offset) {
+                $diff = $offset - $mean;
+                // The (float) sits OUTSIDE the product: it is the conversion
+                // the pre-lift `+=` into the float accumulator already
+                // performed, once the integer square is exact.
+                $varianceSum += (float) ($diff * $diff);
+            }
+        } else {
+            // THE DOUBLE DOMAIN — an indivisible total (or one that overflowed
+            // into a float) divided to a double before the lift too, so this
+            // arm is the arithmetic it always was, made explicit.
+            $mean = (float) $sum / (float) $count;
+            foreach ($offsets as $offset) {
+                $diff = (float) $offset - $mean;
+                $varianceSum += $diff * $diff;
+            }
         }
-        $variance = $varianceSum / (float) count($offsets);
+        $variance = $varianceSum / (float) $count;
 
         return $variance < self::STABILITY_VARIANCE_THRESHOLD;
     }

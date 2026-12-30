@@ -31,8 +31,17 @@ use PHPUnit\Framework\TestCase;
  * crush the server shipped), the SPEC §5 strict-variance vector, the
  * `Math.round` negative-tie law, the S-playback-012 trained-clock bounds,
  * the S-playback-013 monotonic-pong and wild-stamp-clamp fuzz arms
- * (1e18 / 2^62 / PHP_INT_MAX / -1e18), and the framing envelope arms
- * (SRV-46 floor, deprecated-lane exemption, strict-int version law).
+ * (1e18 / 2^62 / PHP_INT_MAX / -1e18), the framing envelope arms
+ * (SRV-46 floor, deprecated-lane exemption, strict-int version law), and the
+ * r2 fix-round arms that make the cure's integer domain visible to the
+ * corpus: five rtt-0 samples at 1e18 whose exactly-divisible offset sum must
+ * keep the variance in int arithmetic (a double mean at that magnitude has a
+ * spacing of 128 ms, which flattens every difference to 0 and reports a
+ * wildly-stamping clock STABLE), the §5 strict-variance arm re-run at that
+ * magnitude, its mirror arm where the double mean MANUFACTURES spread, and
+ * controls for the indivisible sum and for just below the 2^53 boundary.
+ * Those five expectations were captured from the pre-lift console class at
+ * ad09d8d, as the original vectors were — see the fixture header.
  *
  * This is the canonical runner. The console runs a byte-identical vendored
  * copy of the fixture against its delegating wrappers
@@ -53,7 +62,7 @@ final class SyncPlayGoldenVectorsTest extends TestCase
      * sha256 of the frozen corpus. Editing the fixture is a queue event,
      * never a quiet edit: the pin below reddens first.
      */
-    private const FIXTURE_SHA256 = '5945d3c3032538c62c364301233035ff84d39d8aa09bdf93f1cd8f806e26f87a';
+    private const FIXTURE_SHA256 = '8b49461964d25066ebd12b4a1c1ceb228b131023a20999197c71328d94d522c5';
 
     public function testFixtureBytesMatchTheFrozenCorpus(): void
     {
@@ -86,7 +95,7 @@ final class SyncPlayGoldenVectorsTest extends TestCase
         self::assertCount(2, $vectors['constants']['framing']);
         self::assertCount(8, $vectors['constants']['timesync']);
         self::assertCount(24, $vectors['framing']);
-        self::assertCount(29, $vectors['timesync']);
+        self::assertCount(34, $vectors['timesync']);
 
         $names = array_map(static fn (array $case): string => self::nameArg($case), $vectors['framing']);
         self::assertSame($names, array_values(array_unique($names)), 'Framing case names must be unique.');

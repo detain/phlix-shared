@@ -358,7 +358,10 @@ charter. The math is copied from the shipped console tip (post-012/-013); the
 only textual deltas are psalm strict-binary-operands hygiene casts
 (`InvalidOperand`/`RedundantCast` cures), value-identical — `(float) int /
 float` and `1.0 / (float) $x` produce the doubles PHP's division already
-returned — and the corpus re-ran 135/135 green over them.
+returned — and the corpus re-ran 135/135 green over them. **Superseded (r2
+erratum, 2026-12-29): that claim was false as written and the sentence is
+kept only as the record of what was believed at the landing.** Two of those
+casts were not value-identical; see the `Fixed:` entry below.
 `tests/SyncPlay/__fixtures__/SyncPlayGoldenVectors.php` is the
 frozen golden-vector corpus, pinned byte-exact against the shipped console
 math at `ad09d8d` before the lift; `tests/SyncPlay/SyncPlayGoldenVectorsTest.php`
@@ -367,6 +370,38 @@ console runs a byte-identical vendored copy against its delegating wrappers;
 the server and hub legs are the deferred riders named in the landing.
 `AGENTS.md` and `README.md` gain the namespace. New public surface rides the
 next minor; no tag created, `Version::VERSION` untouched.
+
+Fixed: **`SyncPlay\TimeSync` stability precision and the sample-age type
+hole** — the r2 fix round on the landing above (verdict
+`reviews/exec/phlix-console-client__playback/S-playback-038/r2.md`,
+phlix-console-client__playback::S-playback-038). The psalm
+`strictBinaryOperands` cure added `$mean = (float) (array_sum($offsets) /
+count($offsets))` and `$diff = (float) $offset - $mean` to
+`computeIsStable()`, billed as value-identical. It was not: pre-lift, an
+exactly-divisible integer sum made `/` return an **int**, so the differences
+and their squares stayed in the integer domain. Casting the mean to a double
+moves every leg through a double whose spacing at 1e18 is 128 — five offsets
+8 ms apart collapse onto one double, each difference reads 0, variance reads
+0, and `isStable()` answers **true for a clock stamping 8 ms per sample**, against the console's correct **false** (true variance 128 > the 50 threshold). A 1,000,000-window sweep of exactly-divisible large-magnitude offsets measured **6,278 divergences, all of them in `isStable()`**; the cure now splits the domains explicitly — integer mean via `intdiv()` when the sum is an int that divides exactly, double mean otherwise — which is what the analysers actually want (each arm single-typed, no `InvalidOperand`, no `RedundantCast`) and takes the sweep to **0 divergences** with the pre-lift console math. Same sweep method, same 0, over 20,000 randomized op sequences (scripted wall/mono clocks, sample/ping/pong/reset, skews to 4e18). The second defect rode the same commit: `getSampleAgeMs()` lost its `(int)`, so a float-returning mono closure — the "scripted test clock" its own docblock says the clamp defends against, and one the `\Closure(): int` docblock cannot refuse at runtime — raised an uncaught `TypeError` through `: ?int` where the shipped twin returned a value. The truncation is restored through a typed `truncMs(int|float)` helper (a bare `(int)` is what psalm proved redundant, and the proof was the bug), pinned by `tests/SyncPlay/TimeSyncFloatClockTest.php` driving float clocks at 100.9/2.5/61000.7/0.5 and the 60000.9 trained-boundary arm.
+
+Tests: the golden-vector corpus could not see the critical above — of 29
+timesync cases, 4 used magnitudes above 2^53 and 6 pinned `stable`, and
+**none did both**, so "corpus re-green 135/135" was an assertion that could
+not fail on the changed line. Five `S-playback-038 r2` cases close that hole:
+the reviewer's five rtt-0 samples at 1e18 step 8 (variance 128, NOT stable),
+the §5 strict-variance arm re-run at that magnitude (variance exactly 50,
+NOT stable), its mirror at 1e17 step 3 where the double mean MANUFACTURES
+spread (variance 18, IS stable — the opposite-direction red), plus controls
+for an indivisible 1e18 sum and for just below the 2^53 boundary. All five
+expectations were captured from the pre-lift console class at `ad09d8d`, as
+the original vectors were; they redden 3 of 5 against the shipped `58d2a40`
+and pass on this fix, and the pre-existing 135 expectations did not move.
+The corpus grew 29 → 34 timesync cases, so its sha256 rotates
+`5945d3c3032538c62c364301233035ff84d39d8aa09bdf93f1cd8f806e26f87a` →
+`8b49461964d25066ebd12b4a1c1ceb228b131023a20999197c71328d94d522c5` in the
+canonical runner, in the byte-identical console copy and in its pin, in one
+commit. `phpcs-tests.xml` self-pin rotates 287/21 (tail 79/16) with the new
+long-line vectors and its `ci.yml` copy with it.
 
 ## [0.60.0] - 2026-12-11
 
